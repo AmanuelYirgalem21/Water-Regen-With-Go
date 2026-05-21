@@ -1,0 +1,19 @@
+# 1. Environment Secrets (CRITICAL)
+.env.development
+.env.production
+.env
+
+# 2. Go Compiled Binaries
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# 3. Air Live-Reload Temporary Files
+tmp/
+
+# 4. OS Specific Files
+.DS_Store
+Thumbs.db
