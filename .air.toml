@@ -1,6 +1,7 @@
 #:schema https://json.schemastore.org/any.json
 
-env_files = [".env.development"]
+# u can modify it based on the file u used for storing ur env variables
+env_files = [".env.development"] 
 root = "."
 testdata_dir = "testdata"
 tmp_dir = "bin"
@@ -20,7 +21,7 @@ tmp_dir = "bin"
   ignore_dangerous_root_dir = false
   include_dir = []
   include_ext = ["go", "tpl", "tmpl", "html"]
-  include_file = [".env.development"]
+  include_file = [".env.development", "Makefile"]
   kill_delay = "0s"
   log = "build-errors.log"
   poll = false
