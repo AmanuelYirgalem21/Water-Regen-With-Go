@@ -86,7 +86,7 @@ func (app *application) run(mux http.Handler) error {
 	docs.SwaggerInfo.Version = app.config.version
 	docs.SwaggerInfo.Host = app.config.apiURL
 	docs.SwaggerInfo.BasePath = "/v1"
-	docs.SwaggerInfo.Version = app.config.version
+
 	srv := &http.Server{
 		Addr:         app.config.addr,
 		Handler:      mux,

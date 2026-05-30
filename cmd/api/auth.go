@@ -13,6 +13,18 @@ type SendCodeRequestPayload struct {
 	PhoneNumber string `json:"phoneNumber" validate:"required,ethiopianPhone"`
 }
 
+// sendCodeHandler godoc
+//	@Summary		Send SMS verification code
+//	@Description	Generates a cryptographically secure 6-digit verification code, saves its SHA-256 hash locally, and transmits it to the user's phone via AfroMessage.
+//	@Tags			auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		SendCodeRequestPayload											true	"User's Ethiopian mobile phone number payload"
+//	@Success		200		{object}	main.Envelope{message=string,data=struct{expiresAt=time.Time}}	"Verification code transmitted cleanly"
+//	@Failure		400		{object}	main.Envelope{error=string}										"Malformed request payload or validation errors"
+//	@Failure		500		{object}	main.Envelope{error=string}										"Internal database storage fault or external messaging gateway dropouts"
+//	@Router			/v1/auth/send-code [post]
+
 func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) {
 	var payload SendCodeRequestPayload
 
@@ -59,7 +71,13 @@ func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) 
 
 	app.logger.Infow("verification transaction completed cleanly over transmission lines", "target", verificationCode.PhoneNumber)
 
-	if err := app.jsonResponse(w, http.StatusOK, "Verification code sent successfully", nil); err != nil {
+	responseData := struct {
+		ExpiresAt time.Time `json:"expiresAt"`
+	}{
+		ExpiresAt: verificationCode.ExpiresAt,
+	}
+
+	if err := app.jsonResponse(w, http.StatusOK, "Verification code sent successfully", responseData); err != nil {
 		app.internalServerError(w, r, err)
 	}
 
