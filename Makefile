@@ -19,5 +19,14 @@ migrate-create:
 	@read -p "Enter migration name: " name; \
 	migrate create -ext sql -dir ./cmd/migrate/migrations -seq $$name
 
-# 4. Declare ALL targets as PHONY so they never conflict with folders
-.PHONY: dev migrate-up migrate-down migrate-create
+
+
+# # 4. Swagger Documentation
+# gen-docs:
+# 	swag init -g ./api/main.go -d cmd,internal && swag fmt
+
+gen-docs:
+	swag init -g cmd/api/main.go -d . --parseDependency --parseInternal && swag fmt
+
+# 5. Declare ALL targets as PHONY so they never conflict with folders
+.PHONY: dev migrate-up migrate-down migrate-create gen-docs
