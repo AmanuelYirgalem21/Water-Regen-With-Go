@@ -1,10 +1,10 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"time"
-	"context"
 )
 
 var (
@@ -16,15 +16,16 @@ var (
 )
 
 type Storage struct {
-	
+	Auth interface {
+		CreateVerificationCode(context.Context, *VerificationCode) error
+	}
 }
 
 func NewStorage(db *sql.DB) Storage {
 	return Storage{
-
+		Auth: &AuthStore{db},
 	}
 }
-
 
 func withTx(db *sql.DB, ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := db.BeginTx(ctx, nil)

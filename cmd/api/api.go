@@ -10,18 +10,19 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/waterregen/backend/docs"
-	"github.com/waterregen/backend/internal/store"
-	"github.com/waterregen/backend/internal/auth"
-
 	httpSwagger "github.com/swaggo/http-swagger"
+	"github.com/waterregen/backend/docs"
+	"github.com/waterregen/backend/internal/auth"
+	"github.com/waterregen/backend/internal/sms"
+	"github.com/waterregen/backend/internal/store"
 )
 
 type application struct {
-	config config
-	store  store.Storage
-	logger *zap.SugaredLogger
+	config        config
+	store         store.Storage
+	logger        *zap.SugaredLogger
 	authenticator auth.Authenticator
+	sms           sms.Client
 }
 
 type config struct {
@@ -31,6 +32,13 @@ type config struct {
 	version string
 	apiURL  string
 	auth    authConfig
+	sms     smsConfig
+}
+
+type smsConfig struct {
+	token      string
+	identifier string
+	exp        time.Duration
 }
 
 type authConfig struct {
@@ -64,10 +72,8 @@ func (app *application) mount() http.Handler {
 		docsURL := fmt.Sprintf("%s/swagger/doc.json", app.config.addr)
 		r.Get("/swagger/*", httpSwagger.Handler(httpSwagger.URL(docsURL)))
 
-		r.Get("/health", app.healthCheckHandler)
-
 		r.Route("/auth", func(r chi.Router) {
-			// r.Post("/register", app.registerHandler)
+			r.Post("/send-code", app.sendCodeHandler)
 			// r.Post("/login", app.loginHandler)
 		})
 

@@ -1,31 +1,6 @@
-POST http://localhost:8080/v1/posts
+POST http://localhost:8080/v1/auth/send-code
 Content-Type: application/json
 
 {
-    "content": "This is a sample post content.",
-    "title": "Sample Post Title",
-    "tags": ["sample", "post", "go"]
-}
-
-###
-GET http://localhost:8080/v1/posts/6
-
-
-
-
-###
-GET http://localhost:8080/v1/posts/1/comments
-
-
-###
-DELETE http://localhost:8080/v1/posts/3
-
-
-###
-PATCH http://localhost:8080/v1/posts/4
-Content-Type: application/json
-
-{
-    "title": "Updated Post Title",
-    "content": "t"
+    "phoneNumber": "+251919546470"
 }

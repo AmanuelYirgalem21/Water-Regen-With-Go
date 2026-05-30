@@ -7,10 +7,11 @@ import (
 	"go.uber.org/zap"
 
 	_ "github.com/lib/pq"
+	"github.com/waterregen/backend/internal/auth"
 	"github.com/waterregen/backend/internal/db"
 	"github.com/waterregen/backend/internal/env"
+	"github.com/waterregen/backend/internal/sms"
 	"github.com/waterregen/backend/internal/store"
-	"github.com/waterregen/backend/internal/auth"
 )
 
 //	@title			Water Regen API
@@ -59,6 +60,11 @@ func main() {
 				exp:    env.GetDuration("JWT_EXP", time.Hour*24),
 			},
 		},
+		sms: smsConfig{
+			token:      env.GetString("AFROMESSAGE_TOKEN", ""),
+			identifier: env.GetString("AFROMESSAGE_IDENTIFIER", ""),
+			exp:        env.GetDuration("SMS_CODE_EXP", time.Minute*5),
+		},
 	}
 
 	// Logger
@@ -85,6 +91,12 @@ func main() {
 	defer db.Close()
 	logger.Info("Successfully connected to database")
 
+	// Instantiate client engine
+	smsClient, err := sms.NewAfroMessageClient(cfg.sms.token, cfg.sms.identifier)
+	if err != nil {
+		logger.Fatalw("failed initializing third-party sms gateway core routing channels", "error", err)
+	}
+
 	// Authenticator
 	jwtAuthenticator := auth.NewJWTAuthenticator(
 		cfg.auth.jwtToken.secret,
@@ -94,10 +106,11 @@ func main() {
 	store := store.NewStorage(db)
 
 	app := &application{
-		config: cfg,
-		store:  store,
-		logger: logger,
+		config:        cfg,
+		store:         store,
+		logger:        logger,
 		authenticator: jwtAuthenticator,
+		sms:           smsClient,
 	}
 
 	mux := app.mount()

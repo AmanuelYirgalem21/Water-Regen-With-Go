@@ -1,0 +1,55 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+
+type AuthStore struct {
+	db *sql.DB
+}
+
+type VerificationCode struct {
+	Id          int64     `json:"id"`
+	PhoneNumber string    `json:"phoneNumber"`
+	Code        string    `json:"-"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+func (s *AuthStore) CreateVerificationCode(ctx context.Context, code *VerificationCode) error {
+	// The UPSERT query:
+	// If the phone_number conflicts, it leaves created_at alone,
+	// updates the dynamic fields, and refreshes updated_at to NOW().
+	query := `
+		INSERT INTO verification_codes (phone_number, code, expires_at)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (phone_number) 
+		DO UPDATE SET 
+			code = EXCLUDED.code,
+			expires_at = EXCLUDED.expires_at,
+			updated_at = NOW()
+		RETURNING id, created_at, updated_at;
+	`
+
+	// Context with timeout to prevent hung database connections
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	// Execute and scan the database values back into the struct
+	err := s.db.QueryRowContext(
+		ctx,
+		query,
+		code.PhoneNumber,
+		code.Code,
+		code.ExpiresAt,
+	).Scan(&code.Id, &code.CreatedAt, &code.UpdatedAt)
+
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
