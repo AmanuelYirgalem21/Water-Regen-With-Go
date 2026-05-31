@@ -18,6 +18,7 @@ var (
 type Storage struct {
 	Auth interface {
 		CreateVerificationCode(context.Context, *VerificationCode) error
+		GetVerificationCodeByPhone(context.Context, string) (*VerificationCode, error)
 	}
 }
 

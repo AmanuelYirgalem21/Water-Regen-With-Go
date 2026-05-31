@@ -5,7 +5,7 @@ import (
 )
 
 func (app *application) internalServerError(w http.ResponseWriter, r *http.Request, err error) {
-	// ✅ Fixed: Uniform structural key-value fields for clear logging metrics
+	//  Fixed: Uniform structural key-value fields for clear logging metrics
 	app.logger.Errorw("internal server execution fault",
 		"method", r.Method,
 		"path", r.URL.Path,

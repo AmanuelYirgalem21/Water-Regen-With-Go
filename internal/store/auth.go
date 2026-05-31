@@ -35,7 +35,7 @@ func (s *AuthStore) CreateVerificationCode(ctx context.Context, code *Verificati
 	`
 
 	// Context with timeout to prevent hung database connections
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 	defer cancel()
 
 	// Execute and scan the database values back into the struct
@@ -52,4 +52,38 @@ func (s *AuthStore) CreateVerificationCode(ctx context.Context, code *Verificati
 	}
 
 	return nil
+}
+
+
+// GetVerificationCodeByPhone fetches an existing code tracking record if available.
+// If no record exists, it returns sql.ErrNoRows cleanly.
+func (s *AuthStore) GetVerificationCodeByPhone(ctx context.Context, phoneNumber string) (*VerificationCode, error) {
+	query := `
+		SELECT id, phone_number, code, expires_at, created_at, updated_at 
+		FROM verification_codes 
+		WHERE phone_number = $1;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	var vc VerificationCode
+	err := s.db.QueryRowContext(ctx, query, phoneNumber).Scan(
+		&vc.Id,
+		&vc.PhoneNumber,
+		&vc.Code,
+		&vc.ExpiresAt,
+		&vc.CreatedAt,
+		&vc.UpdatedAt,
+	)
+	if err != nil {
+		switch err {
+		case sql.ErrNoRows:
+			return nil, ErrNotFound
+		default:
+			return nil, err
+		}
+	}
+
+	return &vc, nil
 }
