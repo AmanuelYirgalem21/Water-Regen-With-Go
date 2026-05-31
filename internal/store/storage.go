@@ -23,8 +23,11 @@ type Storage struct {
 	}
 	Users interface {
 		GetByPhone(context.Context, string) (*User, error)
-		// Create(context.Context, *User) error
 		CreatePendingUser(context.Context, *User) error
+		CompletePendingUser(context.Context, int64, string, string) (*User, error)
+	}
+	RefreshTokens interface {
+		CreateRefreshToken(context.Context, *RefreshToken) error
 	}
 }
 
@@ -32,6 +35,7 @@ func NewStorage(db *sql.DB) Storage {
 	return Storage{
 		Auth:  &AuthStore{db},
 		Users: &UserStore{db},
+		RefreshTokens: &RefreshTokenStore{db},
 	}
 }
 

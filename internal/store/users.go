@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"time"
+	"errors"
+
+	"github.com/lib/pq"
 )
 
 type UserStore struct {
@@ -104,4 +107,50 @@ func (s *UserStore) CreatePendingUser(ctx context.Context, user *User) error {
 	}
 
 	return nil
+}
+
+
+
+// CompletePendingUser updates a pending user's username and password hash, moving them to 'complete' status.
+// It explicitly guards against hijacking by enforcing that the existing status must be 'pending'.
+func (s *UserStore) CompletePendingUser(ctx context.Context, id int64, username, passwordHash string) (*User, error) {
+	query := `
+		UPDATE users
+		SET username = $1, password_hash = $2, status = 'complete', updated_at = NOW()
+		WHERE id = $3 AND status = 'pending'
+		RETURNING id, username, phone_number, password_hash, status, user_type, created_at, updated_at;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	var user User
+	err := s.db.QueryRowContext(ctx, query, username, passwordHash, id).Scan(
+		&user.Id,
+		&user.Username,
+		&user.PhoneNumber,
+		&user.PasswordHash,
+		&user.Status,
+		&user.UserType,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
+
+	if err != nil {
+		// 1. Check for Postgres Unique Constraint Violations (e.g., username already exists)
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			return nil, ErrConflict //  Transformed to your domain error
+		}
+
+		switch err {
+		case sql.ErrNoRows:
+			// If no row was found matching both the ID and 'pending' status, treat it as not found/unauthorized
+			return nil, ErrNotFound
+		default:
+			return nil, err
+		}
+	}
+
+	return &user, nil
 }

@@ -19,14 +19,6 @@ type VerificationCode struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
-type RefreshToken struct {
-	Id        int64     `json:"id"`
-	UserId    int64     `json:"userId"`
-	TokenHash string    `json:"tokenHash"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
-}
 
 func (s *AuthStore) CreateVerificationCode(ctx context.Context, code *VerificationCode) error {
 	// The UPSERT query:

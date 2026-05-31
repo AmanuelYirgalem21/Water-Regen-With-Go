@@ -12,3 +12,12 @@ Content-Type: application/json
     "phoneNumber": "+251919546470",
     "code": "789444"
 }
+###
+POST http://localhost:8080/v1/auth/complete-profile
+Content-Type: application/json
+
+{
+    "id": 1,
+    "userName": "almighty",
+    "password": "SecurePass123!"
+}

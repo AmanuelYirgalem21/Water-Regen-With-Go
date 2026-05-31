@@ -23,6 +23,19 @@ type VerifyCodeResponseData struct {
 	UserStatus string `json:"userStatus"` // 'pending' or 'complete'
 }
 
+type CompleteProfileRequestPayload struct {
+	Id       int64  `json:"id" validate:"required,gt=0"`
+	Username string `json:"userName" validate:"required,min=5,max=20,customUsername"`
+	Password string `json:"password" validate:"required,min=8,max=20,customPassword,nefield=Username"`
+}
+
+type CompleteProfileResponseData struct {
+	Id					  int64     `json:"id"`
+	AccessToken           string    `json:"accessToken"`
+	RefreshToken          string    `json:"refreshToken"`
+	UserStatus            string    `json:"userStatus"` // Will be 'complete'
+}
+
 // sendCodeHandler godoc
 //	@Summary		Send SMS verification code
 //	@Description	Generates a cryptographically secure 6-digit verification code, saves its SHA-256 hash locally, and transmits it to the user's phone via AfroMessage.
@@ -239,52 +252,114 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 		app.internalServerError(w, r, wrappedErr)
 	}
 
-	// // 3. SECURE SECURITY LIFELINE GENERATION (JWT + COMPLIANT REFRESH PAIR)
-	// userIDStr := fmt.Sprintf("%d", targetUser.Id)
-	// accessToken, err := app.authenticator.GenerateToken(userIDStr, targetUser.UserType)
-	// if err != nil {
-	// 	wrappedErr := fmt.Errorf("failed generating access validation token mapping frames: %w", err)
-	// 	app.internalServerError(w, r, wrappedErr)
-	// 	return
-	// }
+}
 
-	// plainRefreshToken, err := generateRefreshTokenString()
-	// if err != nil {
-	// 	wrappedErr := fmt.Errorf("failed generating cryptographic security refresh entropy blocks: %w", err)
-	// 	app.internalServerError(w, r, wrappedErr)
-	// 	return
-	// }
 
-	// refreshHashStr := HashToken(plainRefreshToken)
-	// refreshTokenExpiry := time.Now().Add(app.config.auth.refreshToken.exp)
 
-	// refreshTokenModel := &store.RefreshToken{
-	// 	UserId:    targetUser.Id,
-	// 	TokenHash: refreshHashStr,
-	// 	ExpiresAt: refreshTokenExpiry,
-	// }
+// completeProfileHandler godoc
+//	@Summary		Complete user profile setup
+//	@Description	Finalizes onboarding for a pending user by saving their unique username and hashed password, then issues an Access Token and raw Refresh Token.
+//	@Tags			auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		CompleteProfileRequestPayload										true	"Profile completion payload"
+//	@Success		200		{object}	main.Envelope{message=string,data=CompleteProfileResponseData}		"Account registration finalized successfully"
+//	@Failure		400		{object}	main.Envelope{error=string}											"Malformed payload, validation errors, or username already taken"
+//	@Failure		401		{object}	main.Envelope{error=string}											"Invalid account reference or registration is already complete"
+//	@Failure		500		{object}	main.Envelope{error=string}											"Internal hashing, data mapping, or storage tracking failure"
+//	@Router			/v1/auth/complete-profile [post]
 
-	// if err := app.store.Auth.CreateRefreshToken(r.Context(), refreshTokenModel); err != nil {
-	// 	wrappedErr := fmt.Errorf("failed serialization persisting refresh token vector blocks: %w", err)
-	// 	app.internalServerError(w, r, wrappedErr)
-	// 	return
-	// }
+func (app *application) completeProfileHandler(w http.ResponseWriter, r *http.Request) {
+	var payload CompleteProfileRequestPayload
 
-	// // 4. ATOMIC POST-SUCCESS CLEANUP
-	// if err := app.store.Auth.DeleteVerificationCodeByPhone(r.Context(), payload.PhoneNumber); err != nil {
-	// 	app.logger.Warnw("failed executing atomic verification data cache garbage collection", "error", err.Error())
-	// }
+	if err := readJSON(w, r, &payload); err != nil {
+		wrappedErr := fmt.Errorf("failed parsing/reading inbound complete profile request JSON payload: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
 
-	// // 5. MARSHAL SECURE TRANSACTIONS BACK TO TRANSIT LINE
-	// responsePayload := VerifyCodeResponseData{
-	// 	ID:                    targetUser.Id, // ✅ Always included
-	// 	AccessToken:           accessToken,
-	// 	RefreshToken:          plainRefreshToken,
-	// 	UserStatus:            targetUser.Status,
-	// }
+	if err := Validate.Struct(payload); err != nil {
+		wrappedErr := fmt.Errorf("inbound complete profile payload failed structural validation: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
 
-	// if err := app.jsonResponse(w, http.StatusOK, "Verification code confirmed successfully", responsePayload); err != nil {
-	// 	wrappedErr := fmt.Errorf("failed marshalling successful code validation payload stream: %w", err)
-	// 	app.internalServerError(w, r, wrappedErr)
-	// }
+	// 1. SECURELY HASH CLIENT PASSWORD
+	// Standard practice utilizes app.store.Users or a bcrypt utility wrapper. Let's assume standard generating blocks.
+	// Replace this with your project's custom hashing utility function if you have one!
+	passwordHashStr, err := HashPassword(payload.Password)
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed creating secure cryptographic hash from password payload: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 2. MUTATE IDENTITY STATE ATOMICALLY
+	updatedUser, err := app.store.Users.CompletePendingUser(r.Context(), payload.Id, payload.Username, passwordHashStr)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			// This covers situations where the ID doesn't exist, OR it is already 'complete' (preventing modification)
+			logErr := fmt.Errorf("attempted modification of an un-routable or already completed user entry: %d", payload.Id)
+			app.unauthorizedErrorResponse(w, r, logErr, "Action unauthorized: Invalid account reference or registration is already complete")
+			return
+		}
+		
+		// Cleanly catch the domain conflict error
+		if errors.Is(err, store.ErrConflict) {
+			app.badRequestResponse(w, r, fmt.Errorf("username '%s' is already taken", payload.Username))
+			return
+		}
+
+		wrappedErr := fmt.Errorf("failed committing finalized configuration state metrics to profile: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 3. SECURE SECURITY LIFELINE GENERATION (JWT + COMPLIANT REFRESH PAIR)
+	userIDStr := fmt.Sprintf("%d", updatedUser.Id)
+	accessToken, err := app.authenticator.GenerateToken(userIDStr, updatedUser.UserType)
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed generating access validation token mapping frames: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+
+	plainRefreshToken, err := generateRefreshTokenString()
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed generating cryptographic security refresh entropy blocks: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+
+	refreshHashStr := HashToken(plainRefreshToken)
+	refreshTokenExpiry := time.Now().Add(app.config.auth.refreshToken.exp)
+
+
+	refreshTokenModel := &store.RefreshToken{
+		UserId:    updatedUser.Id,
+		TokenHash: refreshHashStr,
+		ExpiresAt: refreshTokenExpiry,
+	}
+
+
+	if err := app.store.RefreshTokens.CreateRefreshToken(r.Context(), refreshTokenModel); err != nil {
+		wrappedErr := fmt.Errorf("failed serialization persisting refresh token vector blocks: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 4. PACK AND STREAM SECURE LOGGED-IN LIFE VECTOR TO CLIENT
+	responsePayload := CompleteProfileResponseData{
+		Id:                    updatedUser.Id,
+		AccessToken:           accessToken,
+		RefreshToken:          plainRefreshToken,
+		UserStatus:            updatedUser.Status, // Evaluates clean to 'complete'
+	}
+
+	if err := app.jsonResponse(w, http.StatusOK, "Account registration finalized successfully", responsePayload); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling finalized structural registration stream packet: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
 }

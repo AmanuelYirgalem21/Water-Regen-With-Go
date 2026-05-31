@@ -80,6 +80,7 @@ func (app *application) mount() http.Handler {
 		r.Route("/auth", func(r chi.Router) {
 			r.Post("/send-code", app.sendCodeHandler)
 			r.Post("/verify-code", app.verifyCodeHandler)
+			r.Post("/complete-profile", app.completeProfileHandler)
 		})
 
 	})
