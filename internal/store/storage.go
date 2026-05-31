@@ -19,12 +19,19 @@ type Storage struct {
 	Auth interface {
 		CreateVerificationCode(context.Context, *VerificationCode) error
 		GetVerificationCodeByPhone(context.Context, string) (*VerificationCode, error)
+		DeleteVerificationCodeByPhone(context.Context, string) error
+	}
+	Users interface {
+		GetByPhone(context.Context, string) (*User, error)
+		// Create(context.Context, *User) error
+		CreatePendingUser(context.Context, *User) error
 	}
 }
 
 func NewStorage(db *sql.DB) Storage {
 	return Storage{
-		Auth: &AuthStore{db},
+		Auth:  &AuthStore{db},
+		Users: &UserStore{db},
 	}
 }
 

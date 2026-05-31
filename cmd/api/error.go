@@ -47,13 +47,16 @@ func (app *application) notFoundResponse(w http.ResponseWriter, r *http.Request,
 	writeJSONError(w, http.StatusNotFound, "resource not found")
 }
 
-func (app *application) unauthorizedErrorResponse(w http.ResponseWriter, r *http.Request, err error) {
+func (app *application) unauthorizedErrorResponse(w http.ResponseWriter, r *http.Request, logErr error, clientMessage string) {
+	//  Keep the full wrapped debug message safe in your private server terminal
 	app.logger.Warnw("session credential authorization failed",
 		"method", r.Method,
 		"path", r.URL.Path,
-		"error", err.Error(),
+		"error", logErr.Error(),
 	)
-	writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+
+	//  Send a clean, descriptive message straight to the mobile client
+	writeJSONError(w, http.StatusUnauthorized, clientMessage)
 }
 
 func (app *application) unauthorizedBasicErrorResponse(w http.ResponseWriter, r *http.Request, err error) {

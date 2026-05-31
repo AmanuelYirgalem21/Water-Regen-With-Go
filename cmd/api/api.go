@@ -42,7 +42,12 @@ type smsConfig struct {
 }
 
 type authConfig struct {
-	jwtToken jwtTokenConfig
+	jwtToken     jwtTokenConfig
+	refreshToken refreshTokenConfig
+}
+
+type refreshTokenConfig struct {
+	exp time.Duration
 }
 
 type jwtTokenConfig struct {
@@ -74,7 +79,7 @@ func (app *application) mount() http.Handler {
 
 		r.Route("/auth", func(r chi.Router) {
 			r.Post("/send-code", app.sendCodeHandler)
-			// r.Post("/login", app.loginHandler)
+			r.Post("/verify-code", app.verifyCodeHandler)
 		})
 
 	})

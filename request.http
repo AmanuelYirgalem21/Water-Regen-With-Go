@@ -4,3 +4,11 @@ Content-Type: application/json
 {
     "phoneNumber": "+251919546470"
 }
+###
+POST http://localhost:8080/v1/auth/verify-code
+Content-Type: application/json
+
+{
+    "phoneNumber": "+251919546470",
+    "code": "789444"
+}

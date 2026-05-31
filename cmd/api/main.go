@@ -59,6 +59,9 @@ func main() {
 				secret: env.GetString("JWT_SECRET", ""),
 				exp:    env.GetDuration("JWT_EXP", time.Hour*24),
 			},
+			refreshToken: refreshTokenConfig{
+				exp: env.GetDuration("REFRESH_TOKEN_EXP", time.Hour*24*7),
+			},
 		},
 		sms: smsConfig{
 			token:      env.GetString("AFROMESSAGE_TOKEN", ""),

@@ -37,3 +37,25 @@ func HashToken(plaintextToken string) string {
 	// 2. Format the byte array into a readable hexadecimal string (64 characters long)
 	return fmt.Sprintf("%x", hashBytes)
 }
+
+// generateRefreshTokenString creates a cryptographically secure 32-character
+// alphanumeric string used as an opaque base for refresh token operations.
+func generateRefreshTokenString() (string, error) {
+	// 32 characters provides 192 bits of entropy, exceeding production security standards
+	const length = 32
+	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+	result := make([]byte, length)
+	charsetLen := big.NewInt(int64(len(charset)))
+
+	for i := 0; i < length; i++ {
+		// Securely fetch a random index pointing into the alphanumeric pool character layout
+		idx, err := rand.Int(rand.Reader, charsetLen)
+		if err != nil {
+			return "", err
+		}
+		result[i] = charset[idx.Int64()]
+	}
+
+	return string(result), nil
+}

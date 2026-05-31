@@ -19,6 +19,15 @@ type VerificationCode struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
+type RefreshToken struct {
+	Id        int64     `json:"id"`
+	UserId    int64     `json:"userId"`
+	TokenHash string    `json:"tokenHash"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
 func (s *AuthStore) CreateVerificationCode(ctx context.Context, code *VerificationCode) error {
 	// The UPSERT query:
 	// If the phone_number conflicts, it leaves created_at alone,
@@ -85,4 +94,15 @@ func (s *AuthStore) GetVerificationCodeByPhone(ctx context.Context, phoneNumber 
 	}
 
 	return &vc, nil
+}
+
+// DeleteVerificationCodeByPhone completely wipes out the token entry to protect against replay vectors.
+func (s *AuthStore) DeleteVerificationCodeByPhone(ctx context.Context, phoneNumber string) error {
+	query := `DELETE FROM verification_codes WHERE phone_number = $1;`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	_, err := s.db.ExecContext(ctx, query, phoneNumber)
+	return err
 }
