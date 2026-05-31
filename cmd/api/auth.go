@@ -42,26 +42,26 @@ func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) 
 	}
 
 	//  1. COOL-DOWN RATE LIMIT GUARD
-    existingCode, err := app.store.Auth.GetVerificationCodeByPhone(r.Context(), payload.PhoneNumber)
-    if err == nil {
-        // A record exists! Evaluate the cool-down window since the last mutation sequence
-        timePassed := time.Since(existingCode.UpdatedAt)
-        coolDownDuration := 60 * time.Second
+	existingCode, err := app.store.Auth.GetVerificationCodeByPhone(r.Context(), payload.PhoneNumber)
+	if err == nil {
+		// A record exists! Evaluate the cool-down window since the last mutation sequence
+		timePassed := time.Since(existingCode.UpdatedAt)
+		coolDownDuration := 60 * time.Second
 
-        if timePassed < coolDownDuration {
-            remainingSeconds := int((coolDownDuration - timePassed).Seconds())
-            retryAfterStr := fmt.Sprintf("%d", remainingSeconds)
-            
-            // Fix: Use the standard 429 Rate Limit response with standard Retry-After headers
-            app.rateLimitExceededResponse(w, r, retryAfterStr)
-            return
-        }
-    } else if !errors.Is(err, store.ErrNotFound) { 
-        // Fix: Checking against your custom domain model error instead of sql.ErrNoRows
-        wrappedErr := fmt.Errorf("failed looking up existing verification record tracking states: %w", err)
+		if timePassed < coolDownDuration {
+			remainingSeconds := int((coolDownDuration - timePassed).Seconds())
+			retryAfterStr := fmt.Sprintf("%d", remainingSeconds)
+
+			// Fix: Use the standard 429 Rate Limit response with standard Retry-After headers
+			app.rateLimitExceededResponse(w, r, retryAfterStr)
+			return
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		// Fix: Checking against your custom domain model error instead of sql.ErrNoRows
+		wrappedErr := fmt.Errorf("failed looking up existing verification record tracking states: %w", err)
 		app.internalServerError(w, r, wrappedErr)
-        return
-    }
+		return
+	}
 
 	plainCode, err := generateVerificationCode(6)
 	if err != nil {
@@ -90,9 +90,9 @@ func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) 
 	// Execute Send routine passing original baseline context pipeline vectors safely
 	if err := app.sms.Send(r.Context(), verificationCode.PhoneNumber, smsMessageText); err != nil {
 		// Wrap the short description around the original error using %w
-    	wrappedErr := fmt.Errorf("failed transmitting outward verification payload stream: %w", err)
-    	app.internalServerError(w, r, wrappedErr)
-    	return
+		wrappedErr := fmt.Errorf("failed transmitting outward verification payload stream: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
 	}
 
 	app.logger.Infow("verification transaction completed cleanly over transmission lines", "target", verificationCode.PhoneNumber)

@@ -54,7 +54,6 @@ func (s *AuthStore) CreateVerificationCode(ctx context.Context, code *Verificati
 	return nil
 }
 
-
 // GetVerificationCodeByPhone fetches an existing code tracking record if available.
 // If no record exists, it returns sql.ErrNoRows cleanly.
 func (s *AuthStore) GetVerificationCodeByPhone(ctx context.Context, phoneNumber string) (*VerificationCode, error) {
