@@ -65,11 +65,10 @@ func (s *RefreshTokenStore) CreateRefreshToken(ctx context.Context, token *Refre
 // RotateSession verifies an active refresh token hash, ensures it hasn't expired,
 // and extends its expiration date by the configured duration.
 func (s *RefreshTokenStore) RotateSession(ctx context.Context, tokenHash string, extendBy time.Duration) (*RefreshSession, error) {
-	// 1. UPDATE the expiration dynamically, but ONLY if it is still valid (expires_at > NOW())
-	// 2. JOIN with users to pull authorization properties required for the new Access Token
+	// FIX: Use make_interval to explicitly cast a flat integer of seconds into a native PostgreSQL interval
 	query := `
 		UPDATE refresh_tokens rt
-		SET expires_at = rt.expires_at + $1, updated_at = NOW()
+		SET expires_at = rt.expires_at + make_interval(secs => $1), updated_at = NOW()
 		FROM users u
 		WHERE rt.user_id = u.id 
 		  AND rt.token_hash = $2 
@@ -80,8 +79,16 @@ func (s *RefreshTokenStore) RotateSession(ctx context.Context, tokenHash string,
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 	defer cancel()
 
+	// Extract the total seconds as a clean, simple integer (e.g., 24h becomes 86400)
+	secondsParam := int64(extendBy.Seconds())
+
 	var session RefreshSession
-	err := s.db.QueryRowContext(ctx, query, extendBy, tokenHash).Scan(
+	err := s.db.QueryRowContext(
+		ctx, 
+		query, 
+		secondsParam, // $1 (plain integer, no driver type magic involved)
+		tokenHash,    // $2
+	).Scan(
 		&session.UserId,
 		&session.UserType,
 	)
@@ -89,7 +96,6 @@ func (s *RefreshTokenStore) RotateSession(ctx context.Context, tokenHash string,
 	if err != nil {
 		switch err {
 		case sql.ErrNoRows:
-			// Token either doesn't exist, or it has already expired past its lifespan
 			return nil, ErrNotFound
 		default:
 			return nil, err

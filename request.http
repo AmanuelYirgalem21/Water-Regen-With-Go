@@ -21,3 +21,18 @@ Content-Type: application/json
     "userName": "almighty",
     "password": "SecurePass123!"
 }
+###
+POST http://localhost:8080/v1/auth/login
+Content-Type: application/json
+
+{
+    "username": "almighty",
+    "password": "SecurePass123!"
+}
+###
+POST http://localhost:8080/v1/auth/refresh
+Content-Type: application/json
+
+{
+    "refreshToken": "PRjtGdU7aEgLSb67kXTTOq4QgJs9Au5i"
+}
