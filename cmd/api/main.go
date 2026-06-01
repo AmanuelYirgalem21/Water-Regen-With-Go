@@ -64,6 +64,13 @@ func main() {
 				extendBy: env.GetDuration("EXTEND_REFRESH_TOKEN_BY", time.Hour*24),
 			},
 		},
+		oauth: oauthConfig{
+			google: googleoauthConfig{
+				clientID:     env.GetString("GOOGLE_CLIENT_ID", ""),
+				clientSecret: env.GetString("GOOGLE_CLIENT_SECRET", ""),
+				redirectURL:  env.GetString("GOOGLE_REDIRECT_URL", ""),
+			},
+		},
 		sms: smsConfig{
 			token:      env.GetString("AFROMESSAGE_TOKEN", ""),
 			identifier: env.GetString("AFROMESSAGE_IDENTIFIER", ""),

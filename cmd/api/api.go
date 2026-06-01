@@ -34,6 +34,33 @@ type config struct {
 	auth    authConfig
 	sms     smsConfig
 	resetToken resetTokenConfig
+	oauth      oauthConfig
+}
+
+type oauthConfig struct {
+	apple		appleoauthConfig
+	google		googleoauthConfig
+	netflix		netflixoauthConfig
+}	
+
+type googleoauthConfig struct {
+	clientID     string
+	clientSecret string
+	redirectURL  string
+}
+
+type appleoauthConfig struct {
+	clientID     string
+	keyID        string
+	teamID       string
+	privateKey   string
+	redirectURL  string
+}
+
+type netflixoauthConfig struct {
+	clientID     string
+	clientSecret string
+	redirectURL  string
 }
 
 type resetTokenConfig struct {
@@ -90,6 +117,8 @@ func (app *application) mount() http.Handler {
 			r.Post("/refresh", app.refreshTokenHandler)
 			r.Post("/login", app.loginHandler)
 			r.Post("/reset-password", app.resetPasswordHandler)
+			r.Get("/google/login", app.googleLoginHandler)
+			r.Get("/google/callback", app.googleCallbackHandler)
 		})
 
 	})

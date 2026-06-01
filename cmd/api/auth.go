@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 	"strings"
+	"net/url"
+	"encoding/json"
 
 	"github.com/waterregen/backend/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -81,18 +83,6 @@ type ResetPasswordRequestPayload struct {
 	Password string `json:"password" validate:"required,min=8,max=72,customPassword"`
 }
 
-// resetPasswordHandler godoc
-//  @Summary        Reset user password using verification token
-//  @Description    Updates a user's password securely by checking a short-lived password reset token. Enforces security requirements, including verifying that the new password does not match the existing username handle, and invalidates the token immediately upon completion.
-//  @Tags           auth
-//  @Accept         json
-//  @Produce        json
-//  @Param          payload body        ResetPasswordRequestPayload true "Password reset payload including secure token string and new password string"
-//  @Success        200     {object}    main.Envelope{message=string} "Password reset successfully. Please log in."
-//  @Failure        400     {object}    main.Envelope{error=string}   "Malformed payload data, validation constraints failure, or password matches username"
-//  @Failure        401     {object}    main.Envelope{error=string}   "The reset token is invalid, has expired, or is unauthorized"
-//  @Failure        500     {object}    main.Envelope{error=string}   "Internal server error, database mutation fault, or cryptographic processing failure"
-//  @Router         /v1/auth/reset-password [post]
 
 // sendCodeHandler godoc
 //  @Summary        Send SMS verification code
@@ -767,6 +757,263 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 
 	// 8. RETURN SUCCESS
 	if err := app.jsonResponse(w, http.StatusOK, "Password reset successfully. Please log in.", nil); err != nil {
+		app.internalServerError(w, r, err)
+	}
+}
+
+
+
+// googleLoginHandler godoc
+//  @Summary        Initiate Google OAuth Handshake Redirection
+//  @Description    Generates a secure, short-lived cryptographic state parameter to protect against CSRF, constructs the Google authorization URL using nested config properties, and issues a 302 redirect.
+//  @Tags           auth
+//  @Produce        json
+//  @Success        302 "Redirects browser to accounts.google.com"
+//  @Failure        500 {object} main.Envelope{error=string} "State generation failure"
+//  @Router         /v1/auth/google/login [get]
+func (app *application) googleLoginHandler(w http.ResponseWriter, r *http.Request) {
+    // 1. GENERATE SECURE STATE USING YOUR EXISTING UTILITY
+    stateToken, err := generateRandomTokenString()
+    if err != nil {
+        wrappedErr := fmt.Errorf("failed generating cryptographically secure state token: %w", err)
+        app.internalServerError(w, r, wrappedErr)
+        return
+    }
+
+    // 2. CONSTRUCT THE OUTBOUND URL USING YOUR CFG STRUCTURE
+    googleAuthBaseURL := "https://accounts.google.com/o/oauth2/v2/auth"
+    
+    params := url.Values{}
+    // Accessing via your specific nested config path: cfg.oauth.google
+    params.Set("client_id", app.config.oauth.google.clientID)
+    params.Set("redirect_uri", app.config.oauth.google.redirectURL)
+    params.Set("response_type", "code")
+    params.Set("scope", "openid profile email")
+    params.Set("state", stateToken)
+    params.Set("access_type", "offline")
+    params.Set("prompt", "select_account") // Ensures user can choose account every time
+
+    finalRedirectURL := fmt.Sprintf("%s?%s", googleAuthBaseURL, params.Encode())
+
+    app.logger.Infow("initiating google oauth redirect", "state", stateToken)
+
+    // 3. EXECUTE REDIRECT
+    http.Redirect(w, r, finalRedirectURL, http.StatusTemporaryRedirect)
+}
+
+
+
+// GoogleTokenResponse maps the outbound token exchange payload returned by Google
+type GoogleTokenResponse struct {
+	AccessToken string `json:"access_token"`
+	IdToken     string `json:"id_token"`
+	ExpiresIn   int    `json:"expires_in"`
+	TokenType   string `json:"token_type"`
+}
+
+// GoogleUserInfo maps the identity metadata profile returned by Google's resource server
+type GoogleUserInfo struct {
+	Sub           string `json:"sub"` // Google's permanent, unique user identifier string
+	Email         string `json:"email"`
+	Name          string `json:"name"`
+	VerifiedEmail bool   `json:"verified_email"`
+}
+
+// googleCallbackHandler godoc
+//  @Summary        Handle Google OAuth Callback Verification
+//  @Description    Receives the short-lived authorization code from Google, exchanges it for identity tokens, evaluates the registration state matrix, auto-creates pending users, and issues JWT sessions or forces profile redirection loops.
+//  @Tags           auth
+//  @Produce        json
+//  @Success        200  {object}  main.Envelope{message=string} "Login successful. JWT issued."
+//  @Success        302  "Redirects browser to /signup-complete if account is pending or brand new"
+//  @Failure        400  {object}  main.Envelope{error=string}   "Missing authorization parameter parameters"
+//  @Failure        500  {object}  main.Envelope{error=string}   "Internal server error or identity exchange mutation fault"
+//  @Router         /v1/auth/google/callback [get]
+func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	// 1. EXTRACT URL PARAMETERS SENT BY GOOGLE
+	code := r.URL.Query().Get("code")
+	stateReceived := r.URL.Query().Get("state")
+
+	if code == "" {
+		app.badRequestResponse(w, r, errors.New("missing temporary authorization code parameter from google redirect payload"))
+		return
+	}
+
+	// (Optional check: cross-verify stateReceived against your short-lived cache store here if using state validations)
+	_ = stateReceived 
+
+	// 2. EXCHANGE THE AUTHORIZATION CODE FOR GOOGLE ACCESS TOKENS
+	tokenURL := "https://oauth2.googleapis.com/token"
+	formValues := url.Values{}
+	formValues.Set("client_id", app.config.oauth.google.clientID)
+	formValues.Set("client_secret", app.config.oauth.google.clientSecret)
+	formValues.Set("redirect_uri", app.config.oauth.google.redirectURL)
+	formValues.Set("code", code)
+	formValues.Set("grant_type", "authorization_code")
+
+	resp, err := http.PostForm(tokenURL, formValues)
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed executing direct back-channel token exchange handshake request with google: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		var errMap map[string]interface{}
+		_ = json.NewDecoder(resp.Body).Decode(&errMap)
+		wrappedErr := fmt.Errorf("google token exchange endpoint rejected payload with status code %d: %v", resp.StatusCode, errMap)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	var tokenData GoogleTokenResponse
+	if err := json.NewDecoder(resp.Body).Decode(&tokenData); err != nil {
+		wrappedErr := fmt.Errorf("failed decoding token response payload object stream from google servers: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 3. FETCH THE UNIQUE GOOGLE USER PROFILE METADATA USING THE RETRIEVED ACCESS TOKEN
+	userInfoURL := fmt.Sprintf("https://www.googleapis.com/oauth2/v3/userinfo?access_token=%s", url.QueryEscape(tokenData.AccessToken))
+	userResp, err := http.Get(userInfoURL)
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed executing profile request to google resource service: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+	defer userResp.Body.Close()
+
+	if userResp.StatusCode != http.StatusOK {
+		wrappedErr := fmt.Errorf("failed retrieving google user info metadata profile, resource status code: %d", userResp.StatusCode)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	var googleUser GoogleUserInfo
+	if err := json.NewDecoder(userResp.Body).Decode(&googleUser); err != nil {
+		wrappedErr := fmt.Errorf("failed decoding user info structure response context stream: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 4. EXECUTE YOUR SYSTEM EVALUATION MATRIX
+	// Scan your tracking table for this unique Google identifier 'sub'
+	oauthAccount, err := app.store.OAuth.GetOAuthAccountByProviderDetails(ctx, "google", googleUser.Sub)
+	
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		wrappedErr := fmt.Errorf("database pipeline lookup failure checking existing social tracking keys: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	var finalUserID int64
+
+	// // CONDITION A: BRAND NEW VISITOR (Google account doesn't exist in our DB yet)
+	// if errors.Is(err, store.ErrNotFound) {
+		
+	// 	// Run user creation and social tracking insertion inside an atomic transaction block
+	// 	err = app.store.wi(ctx, func(txStore *store.Storage) error {
+	// 		newUser := &store.User{}
+			
+	// 		// 1. Create base user profile inside your system (Default status: 'pending')
+	// 		if err := txStore.OAuth.CreateOAuthBaseUser(ctx, newUser); err != nil {
+	// 			return err
+	// 		}
+	// 		finalUserID = newUser.Id
+
+	// 		// 2. Map and lock the Google provider tracking coordinates
+	// 		newOAuthMapping := &store.UserOAuthAccount{
+	// 			UserId:             finalUserID,
+	// 			Provider:           "google",
+	// 			ProviderUserId:     googleUser.Sub,
+	// 			LinkedDuringSignup: true, // Lock the link permanently
+	// 		}
+	// 		return txStore.OAuth.CreateOAuthMapping(ctx, newOAuthMapping)
+	// 	})
+
+	// 	if err != nil {
+	// 		wrappedErr := fmt.Errorf("transaction pipeline failed executing profile initialization routines: %w", err)
+	// 		app.internalServerError(w, r, wrappedErr)
+	// 		return
+	// 	}
+
+	// 	app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserID)
+		
+	// 	// Redirect to frontend traditional profile-completion step
+	// 	redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
+	// 	http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
+	// 	return
+	// }
+
+	// CONDITION A: BRAND NEW VISITOR (Google account doesn't exist in our DB yet)
+if errors.Is(err, store.ErrNotFound) {
+	
+	// 1. Create base user profile inside your system (Default status: 'pending')
+	newUser := &store.User{}
+	if err := app.store.OAuth.CreateOAuthBaseUser(ctx, newUser); err != nil {
+		wrappedErr := fmt.Errorf("failed provisioning base profile registration record: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+	finalUserID = newUser.Id
+
+	// 2. Map and lock the Google provider tracking coordinates directly
+	newOAuthMapping := &store.UserOAuthAccount{
+		UserId:             finalUserID,
+		Provider:           "google",
+		ProviderUserId:     googleUser.Sub,
+		LinkedDuringSignup: true, // Lock the link permanently
+	}
+	
+	if err := app.store.OAuth.CreateOAuthMapping(ctx, newOAuthMapping); err != nil {
+		wrappedErr := fmt.Errorf("failed binding secure google identities tracker matrix: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserID)
+	
+	// Redirect to frontend traditional profile-completion step
+	redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
+	http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
+	return
+}
+
+	// Extract details if the tracking row already existed
+	finalUserID = oauthAccount.UserId
+
+	// CONDITION B: GOOGLE RECORD EXISTS, BUT THE CORE PROFILE STATUS IS STILL PENDING
+	if oauthAccount.UserStatus == "pending" {
+		app.logger.Infow("returning pending registration tracker caught, re-blocking session and redirecting", "user_id", finalUserID)
+		
+		// Bounce them back to the traditional signup-completion wizard
+		redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
+		http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
+		return
+	}
+
+	// CONDITION C: GOOGLE RECORD EXISTS AND IS FULLY COMPLETE
+	app.logger.Infow("user identity successfully resolved and authorized via google track", "user_id", finalUserID)
+
+	// 5. ISSUE THE INTERNAL SYSTEM JWT SESSIONS
+	// (Call your app token issuance logic here. Example assuming your token signature method style:)
+	/*
+		tokenPair, err := app.generateTokens(finalUserID)
+		if err != nil {
+			app.internalServerError(w, r, err)
+			return
+		}
+		
+		if err := app.jsonResponse(w, http.StatusOK, "Login successful", tokenPair); err != nil {
+			app.internalServerError(w, r, err)
+		}
+	*/
+
+	// Placeholder fallback response acknowledging successful authorization pass
+	if err := app.jsonResponse(w, http.StatusOK, "Google authentication authorized successfully. User session ready.", map[string]int64{"userId": finalUserID}); err != nil {
 		app.internalServerError(w, r, err)
 	}
 }

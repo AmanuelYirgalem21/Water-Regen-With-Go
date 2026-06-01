@@ -38,6 +38,11 @@ type Storage struct {
 		GetPasswordResetTokenByHash(context.Context, string) (*ResetToken, error)
 		DeletePasswordResetTokenByUserId(context.Context, int64) error
 	}
+	OAuth interface {
+		GetOAuthAccountByProviderDetails(context.Context, string, string) (*UserOAuthAccount, error)
+		CreateOAuthBaseUser(context.Context, *User) (error)
+		CreateOAuthMapping(context.Context, *UserOAuthAccount) error
+	}
 }
 
 func NewStorage(db *sql.DB) Storage {
@@ -46,6 +51,7 @@ func NewStorage(db *sql.DB) Storage {
 		Users: &UserStore{db},
 		RefreshTokens: &RefreshTokenStore{db},
 		ResetTokens: &ResetTokenStore{db},
+		OAuth: &UserOAuthAccountStore{db},
 	}
 }
 
