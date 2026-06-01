@@ -28,6 +28,7 @@ type Storage struct {
 	}
 	RefreshTokens interface {
 		CreateRefreshToken(context.Context, *RefreshToken) error
+		RotateSession(context.Context, string, time.Duration) (*RefreshSession, error)
 	}
 }
 

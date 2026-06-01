@@ -61,6 +61,7 @@ func main() {
 			},
 			refreshToken: refreshTokenConfig{
 				exp: env.GetDuration("REFRESH_TOKEN_EXP", time.Hour*24*7),
+				extendBy: env.GetDuration("EXTEND_REFRESH_TOKEN_BY", time.Hour*24),
 			},
 		},
 		sms: smsConfig{

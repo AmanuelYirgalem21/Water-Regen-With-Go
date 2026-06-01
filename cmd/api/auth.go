@@ -36,6 +36,16 @@ type CompleteProfileResponseData struct {
 	UserStatus            string    `json:"userStatus"` // Will be 'complete'
 }
 
+type RefreshTokenRequestPayload struct {
+	RefreshToken string `json:"refreshToken" validate:"required"`
+}
+
+type RefreshTokenResponseData struct {
+	Id           int64  `json:"id"`
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+}
+
 // sendCodeHandler godoc
 //	@Summary		Send SMS verification code
 //	@Description	Generates a cryptographically secure 6-digit verification code, saves its SHA-256 hash locally, and transmits it to the user's phone via AfroMessage.
@@ -360,6 +370,73 @@ func (app *application) completeProfileHandler(w http.ResponseWriter, r *http.Re
 
 	if err := app.jsonResponse(w, http.StatusOK, "Account registration finalized successfully", responsePayload); err != nil {
 		wrappedErr := fmt.Errorf("failed marshalling finalized structural registration stream packet: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
+}
+
+
+// refreshTokenHandler godoc
+//	@Summary		Rotate session credentials via Refresh Token
+//	@Description	Validates an active plaintext refresh token, extends its database expiration lifespan by EXTEND_REFRESH_TOKEN_BY, and issues a new valid Access Token.
+//	@Tags			auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		RefreshTokenRequestPayload										true	"Session renewal payload"
+//	@Success		200		{object}	main.Envelope{message=string,data=RefreshTokenResponseData}		"Session renewed and tokens issued cleanly"
+//	@Failure		400		{object}	main.Envelope{error=string}											"Malformed payload request or validation failure"
+//	@Failure		401		{object}	main.Envelope{error=string}											"Refresh token is invalid, revoked, or expired"
+//	@Failure		500		{object}	main.Envelope{error=string}											"Internal token generation or database operation failure"
+//	@Router			/v1/auth/refresh-token [post]
+func (app *application) refreshTokenHandler(w http.ResponseWriter, r *http.Request) {
+	var payload RefreshTokenRequestPayload
+
+	if err := readJSON(w, r, &payload); err != nil {
+		wrappedErr := fmt.Errorf("failed parsing inbound token refresh request JSON payload: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		wrappedErr := fmt.Errorf("inbound token refresh payload failed structural validation: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	// 1. COMPUTE SECURE SEARCH HASH FROM PLAINTEXT INPUT
+	tokenHashStr := HashToken(payload.RefreshToken)
+
+	// 2. ATOMICALLY VERIFY LIFESPAN AND EXTEND THE EXPIRATION
+	// app.config.auth.refreshToken.extendBy represents your EXTEND_REFRESH_TOKEN_BY duration
+	session, err := app.store.RefreshTokens.RotateSession(r.Context(), tokenHashStr, app.config.auth.refreshToken.extendBy)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			logErr := fmt.Errorf("invalid or expired refresh token authentication attempt using hash: %s", tokenHashStr)
+			app.unauthorizedErrorResponse(w, r, logErr, "Session expired or invalid. Please log in again.")
+			return
+		}
+		wrappedErr := fmt.Errorf("failed executing atomic session rotation database query: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 3. GENERATE THE NEW ACCESS VALIDATION TOKEN
+	userIDStr := fmt.Sprintf("%d", session.UserId)
+	newAccessToken, err := app.authenticator.GenerateToken(userIDStr, session.UserType)
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed generating renewed access token layer context: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 4. RESPOND BACK TO TRANSIT LINE WITH UPDATED LIFELINE PAIR
+	responsePayload := RefreshTokenResponseData{
+		Id:          session.UserId,
+		AccessToken:  newAccessToken,
+		RefreshToken: payload.RefreshToken, // Return the original plaintext token back to the client
+	}
+
+	if err := app.jsonResponse(w, http.StatusOK, "Session credentials renewed successfully", responsePayload); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling renewed credential token stream wrapper: %w", err)
 		app.internalServerError(w, r, wrappedErr)
 	}
 }

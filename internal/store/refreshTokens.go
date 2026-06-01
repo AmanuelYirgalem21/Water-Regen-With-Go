@@ -21,6 +21,12 @@ type RefreshToken struct {
 }
 
 
+type RefreshSession struct {
+	UserId   int64
+	UserType string
+}
+
+
 // CreateRefreshToken inserts a new secure hashed refresh token session into the storage layer.
 // It maps database-generated metrics back into the provided struct reference model.
 func (s *RefreshTokenStore) CreateRefreshToken(ctx context.Context, token *RefreshToken) error {
@@ -52,4 +58,43 @@ func (s *RefreshTokenStore) CreateRefreshToken(ctx context.Context, token *Refre
 	}
 
 	return nil
+}
+
+
+
+// RotateSession verifies an active refresh token hash, ensures it hasn't expired,
+// and extends its expiration date by the configured duration.
+func (s *RefreshTokenStore) RotateSession(ctx context.Context, tokenHash string, extendBy time.Duration) (*RefreshSession, error) {
+	// 1. UPDATE the expiration dynamically, but ONLY if it is still valid (expires_at > NOW())
+	// 2. JOIN with users to pull authorization properties required for the new Access Token
+	query := `
+		UPDATE refresh_tokens rt
+		SET expires_at = rt.expires_at + $1, updated_at = NOW()
+		FROM users u
+		WHERE rt.user_id = u.id 
+		  AND rt.token_hash = $2 
+		  AND rt.expires_at > NOW()
+		RETURNING rt.user_id, u.user_type;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	var session RefreshSession
+	err := s.db.QueryRowContext(ctx, query, extendBy, tokenHash).Scan(
+		&session.UserId,
+		&session.UserType,
+	)
+
+	if err != nil {
+		switch err {
+		case sql.ErrNoRows:
+			// Token either doesn't exist, or it has already expired past its lifespan
+			return nil, ErrNotFound
+		default:
+			return nil, err
+		}
+	}
+
+	return &session, nil
 }

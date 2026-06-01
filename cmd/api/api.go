@@ -47,6 +47,7 @@ type authConfig struct {
 }
 
 type refreshTokenConfig struct {
+	extendBy time.Duration
 	exp time.Duration
 }
 
@@ -81,6 +82,7 @@ func (app *application) mount() http.Handler {
 			r.Post("/send-code", app.sendCodeHandler)
 			r.Post("/verify-code", app.verifyCodeHandler)
 			r.Post("/complete-profile", app.completeProfileHandler)
+			r.Post("/refresh", app.refreshTokenHandler)
 		})
 
 	})
