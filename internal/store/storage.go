@@ -35,6 +35,8 @@ type Storage struct {
 	}
 	ResetTokens interface {
 		CreatePasswordResetToken(context.Context, *ResetToken) error
+		GetPasswordResetTokenByHash(context.Context, string) (*ResetToken, error)
+		DeletePasswordResetTokenByUserId(context.Context, int64) error
 	}
 }
 

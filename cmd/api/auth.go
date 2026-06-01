@@ -75,10 +75,24 @@ type LoginResponseData struct {
 	UserType   string `json:"userType"` 
 }
 
+
 type ResetPasswordRequestPayload struct {
-	Id          int64  `json:"id" validate:"required"`
-	Password    string `json:"password" validate:"required,min=8,max=72,customPassword"`
+	ResetToken    string `json:"resetToken" validate:"required"`
+	Password string `json:"password" validate:"required,min=8,max=72,customPassword"`
 }
+
+// resetPasswordHandler godoc
+//  @Summary        Reset user password using verification token
+//  @Description    Updates a user's password securely by checking a short-lived password reset token. Enforces security requirements, including verifying that the new password does not match the existing username handle, and invalidates the token immediately upon completion.
+//  @Tags           auth
+//  @Accept         json
+//  @Produce        json
+//  @Param          payload body        ResetPasswordRequestPayload true "Password reset payload including secure token string and new password string"
+//  @Success        200     {object}    main.Envelope{message=string} "Password reset successfully. Please log in."
+//  @Failure        400     {object}    main.Envelope{error=string}   "Malformed payload data, validation constraints failure, or password matches username"
+//  @Failure        401     {object}    main.Envelope{error=string}   "The reset token is invalid, has expired, or is unauthorized"
+//  @Failure        500     {object}    main.Envelope{error=string}   "Internal server error, database mutation fault, or cryptographic processing failure"
+//  @Router         /v1/auth/reset-password [post]
 
 // sendCodeHandler godoc
 //  @Summary        Send SMS verification code
@@ -656,16 +670,16 @@ func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
 
 
 // resetPasswordHandler godoc
-//  @Summary        Reset user password
-//  @Description    Updates a user's password using their account ID. Enforces security requirements, including verifying that the new password does not match the existing username handle.
+//  @Summary        Reset user password using verification token
+//  @Description    Updates a user's password securely by checking a short-lived password reset token. Enforces security requirements, including verifying that the new password does not match the existing username handle, and invalidates the token immediately upon completion.
 //  @Tags           auth
 //  @Accept         json
 //  @Produce        json
-//  @Param          payload body        ResetPasswordRequestPayload                                 true    "Password reset payload including user ID and new password string"
-//  @Success        200     {object}    main.Envelope{message=string}                               "Password reset successfully. Please log in."
-//  @Failure        400     {object}    main.Envelope{error=string}                                 "Malformed payload data, validation constraints failure, or password matches username"
-//  @Failure        401     {object}    main.Envelope{error=string}                                 "Invalid account reference, user is not complete, or reset unauthorized"
-//  @Failure        500     {object}    main.Envelope{error=string}                                 "Internal server error, database mutation fault, or hashing processing failure"
+//  @Param          payload body        ResetPasswordRequestPayload true "Password reset payload including secure token string and new password string"
+//  @Success        200     {object}    main.Envelope{message=string} "Password reset successfully. Please log in."
+//  @Failure        400     {object}    main.Envelope{error=string}   "Malformed payload data, validation constraints failure, or password matches username"
+//  @Failure        401     {object}    main.Envelope{error=string}   "The reset token is invalid, has expired, or is unauthorized"
+//  @Failure        500     {object}    main.Envelope{error=string}   "Internal server error, database mutation fault, or cryptographic processing failure"
 //  @Router         /v1/auth/reset-password [post]
 
 func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Request) {
@@ -683,47 +697,75 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// 1. FETCH THE USER RECORD TO VERIFY USERNAME
-	// We look up the user by ID from the database using a standard GetById store method
-	targetUser, err := app.store.Users.GetById(r.Context(), payload.Id)
+	// 1. CRYPTOGRAPHIC MATCHING AGAINST THE STORAGE INDEX
+	// Hash the raw token string provided by the client to locate its footprint in our table
+	hashedTokenStr := HashToken(payload.ResetToken)
+
+	// Fetch token metadata from the 1:1 relation database table
+	resetTokenRecord, err := app.store.ResetTokens.GetPasswordResetTokenByHash(r.Context(), hashedTokenStr)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			wrappedErr := fmt.Errorf("user not found: %w", err)
-			app.unauthorizedErrorResponse(w, r, wrappedErr, "Invalid account reference or password reset unauthorized")
+			wrappedErr := fmt.Errorf("no active password reset token structure located matching signature profile")
+			// Obfuscate error response to mitigate brute forcing or tracking verification tokens
+			app.unauthorizedErrorResponse(w, r, wrappedErr, "The password reset token is invalid or has expired")
+			return
+		}
+		app.internalServerError(w, r, fmt.Errorf("database query failure look up on reset token schema: %w", err))
+		return
+	}
+
+	// 2. ENFORCE TEMPORAL EXPIRATION LIFESPAN (STRICT TOKEN VALIDITY)
+	if time.Now().After(resetTokenRecord.ExpiresAt) {
+		// Clean up the expired entry asynchronously or inline to protect table space
+		_ = app.store.ResetTokens.DeletePasswordResetTokenByUserId(r.Context(), resetTokenRecord.UserId)
+		
+		logErr := fmt.Errorf("password reset token verified but past its operational lifetime threshold")
+		app.unauthorizedErrorResponse(w, r, logErr, "The password reset token is invalid or has expired")
+		return
+	}
+
+	// 3. FETCH PROFILE ASSOCIATED SECURELY VIA 1:1 RELATION LINK
+	targetUser, err := app.store.Users.GetById(r.Context(), resetTokenRecord.UserId)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			wrappedErr := fmt.Errorf("orphaned token state caught: user ID %d does not exist on core system", resetTokenRecord.UserId)
+			app.unauthorizedErrorResponse(w, r, wrappedErr, "The password reset token is invalid or has expired")
 			return
 		}
 		app.internalServerError(w, r, fmt.Errorf("failed fetching user profile during password validation: %w", err))
 		return
 	}
 
-	// 2. ENFORCE THE USERNAME VS PASSWORD TRUTH MATRIX
-	// Compare the inbound password directly against their stored username handle
+	// 4. ENFORCE THE USERNAME VS PASSWORD TRUTH MATRIX
 	if payload.Password == targetUser.Username {
-		wrappedErr := fmt.Errorf("user ID %d attempted to use their username as their password security token", payload.Id)
+		wrappedErr := fmt.Errorf("user ID %d attempted to use their username as their password security token", targetUser.Id)
 		app.badRequestResponse(w, r, wrappedErr)
 		return
 	}
 
-	// 3. HASH THE NEW PASSWORD SAFELY
+	// 5. HASH THE NEW PASSWORD SAFELY
 	passwordHashStr, err := HashPassword(payload.Password)
 	if err != nil {
 		app.internalServerError(w, r, fmt.Errorf("failed hashing password: %w", err))
 		return
 	}
 
-	// 4. UPDATE THE DATABASE RECORD
-	err = app.store.Users.ResetPassword(r.Context(), payload.Id, passwordHashStr)
+	// 6. UPDATE THE DATABASE RECORD 
+	err = app.store.Users.ResetPassword(r.Context(), targetUser.Id, passwordHashStr)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			logErr := fmt.Errorf("password reset failed: user ID %d not found during password reset attempt", payload.Id)
-			app.unauthorizedErrorResponse(w, r, logErr, "Invalid account reference or password reset unauthorized")
-			return
-		}
 		app.internalServerError(w, r, fmt.Errorf("failed updating password record: %w", err))
 		return
 	}
 
-	// 5. RETURN SUCCESS
+	// 7. ANTI-REPLAY ENFORCEMENT: IMMEDIATE ONE-TIME TOKEN DELETION
+	// Crucial step: Erase the token from the 1:1 table immediately so it cannot be reused
+	if err := app.store.ResetTokens.DeletePasswordResetTokenByUserId(r.Context(), targetUser.Id); err != nil {
+		// Log the error internally but do not fail the request since the user's password has updated successfully
+		wrappedErr := fmt.Errorf("post-reset token invalidation cleanup failed for user ID %d: %w", targetUser.Id, err)
+		app.logger.Error(wrappedErr.Error()) 
+	}
+
+	// 8. RETURN SUCCESS
 	if err := app.jsonResponse(w, http.StatusOK, "Password reset successfully. Please log in.", nil); err != nil {
 		app.internalServerError(w, r, err)
 	}

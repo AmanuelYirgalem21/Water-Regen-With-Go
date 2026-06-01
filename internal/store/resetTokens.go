@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"time"
+	"errors"
 )
 
 type ResetTokenStore struct {
@@ -32,5 +33,47 @@ func (s *ResetTokenStore) CreatePasswordResetToken(ctx context.Context, token *R
 	defer cancel()
 
 	_, err := s.db.ExecContext(ctx, query, token.Token, token.UserId, token.ExpiresAt)
+	return err
+}
+
+
+func (s *ResetTokenStore) GetPasswordResetTokenByHash(ctx context.Context, tokenHash string) (*ResetToken, error) {
+	query := `
+		SELECT id, token_hash, user_id, expires_at, created_at 
+		FROM password_reset_tokens 
+		WHERE token_hash = $1;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	var token ResetToken
+	err := s.db.QueryRowContext(ctx, query, tokenHash).Scan(
+		&token.Id,
+		&token.Token,
+		&token.UserId,
+		&token.ExpiresAt,
+		&token.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+
+	return &token, nil
+}
+
+func (s *ResetTokenStore) DeletePasswordResetTokenByUserId(ctx context.Context, userId int64) error {
+	query := `
+		DELETE FROM password_reset_tokens 
+		WHERE user_id = $1;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	_, err := s.db.ExecContext(ctx, query, userId)
 	return err
 }
