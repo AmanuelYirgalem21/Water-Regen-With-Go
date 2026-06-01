@@ -563,6 +563,19 @@ func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
 
 
 
+// resetPasswordHandler godoc
+//  @Summary        Reset user password
+//  @Description    Updates a user's password using their account ID. Enforces security requirements, including verifying that the new password does not match the existing username handle.
+//  @Tags           auth
+//  @Accept         json
+//  @Produce        json
+//  @Param          payload body        ResetPasswordRequestPayload                                 true    "Password reset payload including user ID and new password string"
+//  @Success        200     {object}    main.Envelope{message=string}                               "Password reset successfully. Please log in."
+//  @Failure        400     {object}    main.Envelope{error=string}                                 "Malformed payload data, validation constraints failure, or password matches username"
+//  @Failure        401     {object}    main.Envelope{error=string}                                 "Invalid account reference, user is not complete, or reset unauthorized"
+//  @Failure        500     {object}    main.Envelope{error=string}                                 "Internal server error, database mutation fault, or hashing processing failure"
+//  @Router         /v1/auth/reset-password [post]
+
 func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Request) {
 	var payload ResetPasswordRequestPayload
 

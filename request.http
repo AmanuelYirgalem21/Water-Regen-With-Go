@@ -36,3 +36,11 @@ Content-Type: application/json
 {
     "refreshToken": "PRjtGdU7aEgLSb67kXTTOq4QgJs9Au5i"
 }
+###
+POST http://localhost:8080/v1/auth/reset-password
+Content-Type: application/json
+
+{
+    "id": 1,
+    "password": "NewSecurePass456!"
+}
