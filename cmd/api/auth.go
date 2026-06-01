@@ -21,6 +21,7 @@ type VerifyCodeRequestPayload struct {
 type VerifyCodeResponseData struct {
 	Id         int64  `json:"id"`
 	UserStatus string `json:"userStatus"` // 'pending' or 'complete'
+	Username   *string `json:"username"`
 }
 
 type CompleteProfileRequestPayload struct {
@@ -156,17 +157,17 @@ func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) 
 }
 
 // verifyCodeHandler godoc
-//	@Summary		Verify SMS registration/login code
-//	@Description	Validates the 6-digit code against its stored SHA-256 hash block. If valid, deletes the code and returns the user ID and status ('pending' or 'complete').
-//	@Tags			auth
-//	@Accept			json
-//	@Produce		json
-//	@Param			payload	body		VerifyCodeRequestPayload									true	"Verification code payload"
-//	@Success		200		{object}	main.Envelope{message=string,data=VerifyCodeResponseData}	"Verification code confirmed successfully"
-//	@Failure		400		{object}	main.Envelope{error=string}									"Malformed payload data or validation constraints failure"
-//	@Failure		401		{object}	main.Envelope{error=string}									"Verification code expired or incorrect validation strings"
-//	@Failure		500		{object}	main.Envelope{error=string}									"Internal database storage fault or processing error"
-//	@Router			/v1/auth/verify-code [post]
+//  @Summary        Verify SMS registration/login code
+//  @Description    Validates the 6-digit code against its stored SHA-256 hash block. If valid, deletes the code and returns the user ID, status ('pending' or 'complete'), and the username (which is a string for 'complete' users or a literal null for 'pending' users).
+//  @Tags           auth
+//  @Accept         json
+//  @Produce        json
+//  @Param          payload body        VerifyCodeRequestPayload                                    true    "Verification code payload"
+//  @Success        200     {object}    main.Envelope{message=string,data=VerifyCodeResponseData}   "Verification code confirmed successfully"
+//  @Failure        400     {object}    main.Envelope{error=string}                                 "Malformed payload data or validation constraints failure"
+//  @Failure        401     {object}    main.Envelope{error=string}                                 "Verification code expired or incorrect validation strings"
+//  @Failure        500     {object}    main.Envelope{error=string}                                 "Internal database storage fault or processing error"
+//  @Router         /v1/auth/verify-code [post]
 
 func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request) {
 	var payload VerifyCodeRequestPayload
@@ -264,9 +265,17 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// 1. CONTROL THE CONSISTENT NULLABLE VALUE
+	var responseUsername *string
+	if targetUser.Status == "complete" {
+		// Only point to the string if the user is fully completed
+		responseUsername = &targetUser.Username
+	} // If pending, responseUsername remains nil, forcing a literal 'null' in the JSON
+
 	responsePayload := VerifyCodeResponseData{
 		Id:         targetUser.Id,
 		UserStatus: targetUser.Status, // Will safely be "pending" for both new and incomplete users
+		Username: responseUsername,
 	}
 
 	if err := app.jsonResponse(w, http.StatusOK, "Verification code confirmed successfully", responsePayload); err != nil {
