@@ -40,9 +40,9 @@ func HashToken(plaintextToken string) string {
 	return fmt.Sprintf("%x", hashBytes)
 }
 
-// generateRefreshTokenString creates a cryptographically secure 32-character
-// alphanumeric string used as an opaque base for refresh token operations.
-func generateRefreshTokenString() (string, error) {
+// generateRandomTokenString creates a cryptographically secure 32-character
+// alphanumeric string used as an opaque base for various token operations.
+func generateRandomTokenString() (string, error) {
 	// 32 characters provides 192 bits of entropy, exceeding production security standards
 	const length = 32
 	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"

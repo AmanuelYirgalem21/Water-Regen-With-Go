@@ -18,8 +18,8 @@ var (
 type Storage struct {
 	Auth interface {
 		CreateVerificationCode(context.Context, *VerificationCode) error
-		GetVerificationCodeByPhone(context.Context, string) (*VerificationCode, error)
-		DeleteVerificationCodeByPhone(context.Context, string) error
+		GetVerificationCodeByPhoneAndType(context.Context, string, string) (*VerificationCode, error)
+		DeleteVerificationCodeByPhoneAndType(context.Context, string, string) error
 	}
 	Users interface {
 		GetByPhone(context.Context, string) (*User, error)
@@ -33,6 +33,9 @@ type Storage struct {
 		CreateRefreshToken(context.Context, *RefreshToken) error
 		RotateSession(context.Context, string, time.Duration) (*RefreshSession, error)
 	}
+	ResetTokens interface {
+		CreatePasswordResetToken(context.Context, *ResetToken) error
+	}
 }
 
 func NewStorage(db *sql.DB) Storage {
@@ -40,6 +43,7 @@ func NewStorage(db *sql.DB) Storage {
 		Auth:  &AuthStore{db},
 		Users: &UserStore{db},
 		RefreshTokens: &RefreshTokenStore{db},
+		ResetTokens: &ResetTokenStore{db},
 	}
 }
 

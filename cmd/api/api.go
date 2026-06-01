@@ -33,6 +33,11 @@ type config struct {
 	apiURL  string
 	auth    authConfig
 	sms     smsConfig
+	resetToken resetTokenConfig
+}
+
+type resetTokenConfig struct {
+	exp time.Duration
 }
 
 type smsConfig struct {
@@ -79,8 +84,8 @@ func (app *application) mount() http.Handler {
 		r.Get("/swagger/*", httpSwagger.Handler(httpSwagger.URL(docsURL)))
 
 		r.Route("/auth", func(r chi.Router) {
-			r.Post("/send-code", app.sendCodeHandler)
-			r.Post("/verify-code", app.verifyCodeHandler)
+			r.Post("/send-code/{codeType}", app.sendCodeHandler)
+			r.Post("/verify-code/{codeType}", app.verifyCodeHandler)
 			r.Post("/complete-profile", app.completeProfileHandler)
 			r.Post("/refresh", app.refreshTokenHandler)
 			r.Post("/login", app.loginHandler)

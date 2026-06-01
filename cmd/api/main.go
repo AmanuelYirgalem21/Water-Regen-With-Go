@@ -69,6 +69,9 @@ func main() {
 			identifier: env.GetString("AFROMESSAGE_IDENTIFIER", ""),
 			exp:        env.GetDuration("SMS_CODE_EXP", time.Minute*5),
 		},
+		resetToken: resetTokenConfig{
+			exp: env.GetDuration("RESET_TOKEN_EXP", time.Minute*10),
+		},
 	}
 
 	// Logger
