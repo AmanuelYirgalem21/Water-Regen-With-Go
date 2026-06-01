@@ -191,3 +191,64 @@ func (s *UserStore) GetByUsername(ctx context.Context, username string) (*User, 
 
 	return &user, nil
 }
+
+
+func (s *UserStore) GetById(ctx context.Context, id int64) (*User, error) {
+	query := `
+		SELECT id, username, phone_number, password_hash, status, user_type, created_at, updated_at
+		FROM users
+		WHERE id = $1;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	var user User
+	err := s.db.QueryRowContext(ctx, query, id).Scan(
+		&user.Id,
+		&user.Username,
+		&user.PhoneNumber,
+		&user.PasswordHash,
+		&user.Status,
+		&user.UserType,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
+
+	if err != nil {
+		switch err {
+		case sql.ErrNoRows:
+			return nil, ErrNotFound
+		default:
+			return nil, err
+		}
+	}
+
+	return &user, nil
+}
+
+
+func (s *UserStore) ResetPassword(ctx context.Context, id int64, newPasswordHash string) error {
+	query := `
+		UPDATE users
+		SET password_hash = $1, updated_at = NOW()
+		WHERE id = $2 AND status = 'complete';
+	`
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	result, err := s.db.ExecContext(ctx, query, newPasswordHash, id)
+	if err != nil {
+		return err
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrNotFound // User doesn't exist or isn't status='complete'
+	}
+
+	return nil
+}

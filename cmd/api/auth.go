@@ -59,6 +59,11 @@ type LoginResponseData struct {
 	UserType   string `json:"userType"` 
 }
 
+type ResetPasswordRequestPayload struct {
+	Id          int64  `json:"id" validate:"required"`
+	Password    string `json:"password" validate:"required,min=8,max=72, customPassword"`
+}
+
 // sendCodeHandler godoc
 //	@Summary		Send SMS verification code
 //	@Description	Generates a cryptographically secure 6-digit verification code, saves its SHA-256 hash locally, and transmits it to the user's phone via AfroMessage.
@@ -553,5 +558,68 @@ func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
 	if err := app.jsonResponse(w, http.StatusOK, "User authenticated successfully", responsePayload); err != nil {
 		wrappedErr := fmt.Errorf("failed marshalling authenticated structural configuration stream packet: %w", err)
 		app.internalServerError(w, r, wrappedErr)
+	}
+}
+
+
+
+func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Request) {
+	var payload ResetPasswordRequestPayload
+
+	if err := readJSON(w, r, &payload); err != nil {
+		wrappedErr := fmt.Errorf("failed parsing/reading inbound password reset request JSON payload: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		wrappedErr := fmt.Errorf("validation failed: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	// 1. FETCH THE USER RECORD TO VERIFY USERNAME
+	// We look up the user by ID from the database using a standard GetById store method
+	targetUser, err := app.store.Users.GetById(r.Context(), payload.Id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			wrappedErr := fmt.Errorf("user not found: %w", err)
+			app.unauthorizedErrorResponse(w, r, wrappedErr, "Invalid account reference or password reset unauthorized")
+			return
+		}
+		app.internalServerError(w, r, fmt.Errorf("failed fetching user profile during password validation: %w", err))
+		return
+	}
+
+	// 2. ENFORCE THE USERNAME VS PASSWORD TRUTH MATRIX
+	// Compare the inbound password directly against their stored username handle
+	if payload.Password == targetUser.Username {
+		wrappedErr := fmt.Errorf("user ID %d attempted to use their username as their password security token", payload.Id)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	// 3. HASH THE NEW PASSWORD SAFELY
+	passwordHashStr, err := HashPassword(payload.Password)
+	if err != nil {
+		app.internalServerError(w, r, fmt.Errorf("failed hashing password: %w", err))
+		return
+	}
+
+	// 4. UPDATE THE DATABASE RECORD
+	err = app.store.Users.ResetPassword(r.Context(), payload.Id, passwordHashStr)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			logErr := fmt.Errorf("password reset failed: user ID %d not found during password reset attempt", payload.Id)
+			app.unauthorizedErrorResponse(w, r, logErr, "Invalid account reference or password reset unauthorized")
+			return
+		}
+		app.internalServerError(w, r, fmt.Errorf("failed updating password record: %w", err))
+		return
+	}
+
+	// 5. RETURN SUCCESS
+	if err := app.jsonResponse(w, http.StatusOK, "Password reset successfully. Please log in.", nil); err != nil {
+		app.internalServerError(w, r, err)
 	}
 }

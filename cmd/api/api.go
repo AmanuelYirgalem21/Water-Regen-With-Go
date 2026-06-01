@@ -84,6 +84,7 @@ func (app *application) mount() http.Handler {
 			r.Post("/complete-profile", app.completeProfileHandler)
 			r.Post("/refresh", app.refreshTokenHandler)
 			r.Post("/login", app.loginHandler)
+			r.Post("/reset-password", app.resetPasswordHandler)
 		})
 
 	})
