@@ -25,6 +25,7 @@ type Storage struct {
 		GetByPhone(context.Context, string) (*User, error)
 		CreatePendingUser(context.Context, *User) error
 		CompletePendingUser(context.Context, int64, string, string) (*User, error)
+		GetByUsername(context.Context, string) (*User, error)
 	}
 	RefreshTokens interface {
 		CreateRefreshToken(context.Context, *RefreshToken) error

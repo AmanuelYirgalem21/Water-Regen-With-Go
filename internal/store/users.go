@@ -154,3 +154,40 @@ func (s *UserStore) CompletePendingUser(ctx context.Context, id int64, username,
 
 	return &user, nil
 }
+
+
+// GetByUsername fetches an active profile using their registration username handle.
+// It explicitly requires the profile status to be 'complete'.
+func (s *UserStore) GetByUsername(ctx context.Context, username string) (*User, error) {
+	query := `
+		SELECT id, username, phone_number, password_hash, status, user_type, created_at, updated_at
+		FROM users
+		WHERE username = $1 AND status = 'complete';
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	var user User
+	err := s.db.QueryRowContext(ctx, query, username).Scan(
+		&user.Id,
+		&user.Username,
+		&user.PhoneNumber,
+		&user.PasswordHash,
+		&user.Status,
+		&user.UserType,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
+
+	if err != nil {
+		switch err {
+		case sql.ErrNoRows:
+			return nil, ErrNotFound
+		default:
+			return nil, err
+		}
+	}
+
+	return &user, nil
+}

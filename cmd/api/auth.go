@@ -46,6 +46,18 @@ type RefreshTokenResponseData struct {
 	RefreshToken string `json:"refreshToken"`
 }
 
+type LoginRequestPayload struct {
+	Username string `json:"username" validate:"required,min=5,max=20,customUsername"`
+	Password string `json:"password" validate:"required,min=8,max=20"`
+}
+
+type LoginResponseData struct {
+	Id           int64  `json:"id"`
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+	UserType   string `json:"userType"` 
+}
+
 // sendCodeHandler godoc
 //	@Summary		Send SMS verification code
 //	@Description	Generates a cryptographically secure 6-digit verification code, saves its SHA-256 hash locally, and transmits it to the user's phone via AfroMessage.
@@ -437,6 +449,100 @@ func (app *application) refreshTokenHandler(w http.ResponseWriter, r *http.Reque
 
 	if err := app.jsonResponse(w, http.StatusOK, "Session credentials renewed successfully", responsePayload); err != nil {
 		wrappedErr := fmt.Errorf("failed marshalling renewed credential token stream wrapper: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
+}
+
+
+// loginHandler godoc
+//	@Summary		User session Authentication via Username and Password
+//	@Description	Validates account credentials against stored values and generates an authorized cryptographic session pair.
+//	@Tags			auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		LoginRequestPayload												true	"User credentials login payload"
+//	@Success		200		{object}	main.Envelope{message=string,data=LoginResponseData}				"User authenticated successfully"
+//	@Failure		400		{object}	main.Envelope{error=string}											"Malformed payload data or validation failure"
+//	@Failure		401		{object}	main.Envelope{error=string}											"Invalid username or password combinations"
+//	@Failure		500		{object}	main.Envelope{error=string}											"Internal cryptographic execution or storage query failure"
+//	@Router			/v1/auth/login [post]
+func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
+	var payload LoginRequestPayload
+
+	if err := readJSON(w, r, &payload); err != nil {
+		wrappedErr := fmt.Errorf("failed parsing inbound login credential request JSON payload: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		wrappedErr := fmt.Errorf("inbound login verification payload failed validation limits: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	// 1. LOOKUP USER SECURITY RECORD BY USERNAME
+	user, err := app.store.Users.GetByUsername(r.Context(), payload.Username)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			// Generic text masks identity discovery vulnerabilities completely
+			logErr := fmt.Errorf("login failed: username handle '%s' not found or not active", payload.Username)
+			app.unauthorizedErrorResponse(w, r, logErr, "Invalid username or password")
+			return
+		}
+		wrappedErr := fmt.Errorf("failed executing database user directory lookup matching username: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 2. CRYPTOGRAPHICALLY EVALUATE PASSWORD HASH MATCH
+	if !MatchesPassword(payload.Password, user.PasswordHash) {
+		logErr := fmt.Errorf("login failed: password signature mismatch verification for user ID: %d", user.Id)
+		app.unauthorizedErrorResponse(w, r, logErr, "Invalid username or password")
+		return
+	}
+
+	// 3. SECURE SECURITY LIFELINE GENERATION (JWT + COMPLIANT REFRESH PAIR)
+	userIDStr := fmt.Sprintf("%d", user.Id)
+	accessToken, err := app.authenticator.GenerateToken(userIDStr, user.UserType)
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed generating access validation token mapping frames: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	plainRefreshToken, err := generateRefreshTokenString()
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed generating cryptographic security refresh entropy blocks: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	refreshHashStr := HashToken(plainRefreshToken)
+	refreshTokenExpiry := time.Now().Add(app.config.auth.refreshToken.exp)
+
+	refreshTokenModel := &store.RefreshToken{
+		UserId:    user.Id,
+		TokenHash: refreshHashStr,
+		ExpiresAt: refreshTokenExpiry,
+	}
+
+	if err := app.store.RefreshTokens.CreateRefreshToken(r.Context(), refreshTokenModel); err != nil {
+		wrappedErr := fmt.Errorf("failed serialization persisting refresh token vector blocks: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 4. EMBARK DATA PACKETS OUT INTO LINE TRANSIT STREAM
+	responsePayload := LoginResponseData{
+		Id:           user.Id,
+		AccessToken:  accessToken,
+		RefreshToken: plainRefreshToken,
+		UserType:   user.UserType, // Evaluates to 'complete'
+	}
+
+	if err := app.jsonResponse(w, http.StatusOK, "User authenticated successfully", responsePayload); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling authenticated structural configuration stream packet: %w", err)
 		app.internalServerError(w, r, wrappedErr)
 	}
 }
