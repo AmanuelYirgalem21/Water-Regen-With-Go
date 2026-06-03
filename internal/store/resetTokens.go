@@ -3,23 +3,21 @@ package store
 import (
 	"context"
 	"database/sql"
-	"time"
 	"errors"
+	"time"
 )
 
 type ResetTokenStore struct {
 	db *sql.DB
 }
 
-
 type ResetToken struct {
-	Id          int64     `json:"id"`
-	UserId      int64     `json:"userId"`
-	Token       string    `json:"token"`
-	ExpiresAt   time.Time `json:"expiresAt"`
-	CreatedAt   time.Time `json:"createdAt"`
+	Id        int64     `json:"id"`
+	UserId    int64     `json:"userId"`
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	CreatedAt time.Time `json:"createdAt"`
 }
-
 
 func (s *ResetTokenStore) CreatePasswordResetToken(ctx context.Context, token *ResetToken) error {
 	query := `
@@ -35,7 +33,6 @@ func (s *ResetTokenStore) CreatePasswordResetToken(ctx context.Context, token *R
 	_, err := s.db.ExecContext(ctx, query, token.Token, token.UserId, token.ExpiresAt)
 	return err
 }
-
 
 func (s *ResetTokenStore) GetPasswordResetTokenByHash(ctx context.Context, tokenHash string) (*ResetToken, error) {
 	query := `

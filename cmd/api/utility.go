@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"math/big"
-	
+
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -62,8 +62,7 @@ func generateRandomTokenString() (string, error) {
 	return string(result), nil
 }
 
-
-// HashPassword generates a secure bcrypt hash string from a plaintext password 
+// HashPassword generates a secure bcrypt hash string from a plaintext password
 // using the default cryptographic workload cost factor.
 func HashPassword(plaintextPassword string) (string, error) {
 	hashBytes, err := bcrypt.GenerateFromPassword([]byte(plaintextPassword), bcrypt.DefaultCost)
@@ -73,7 +72,7 @@ func HashPassword(plaintextPassword string) (string, error) {
 	return string(hashBytes), nil
 }
 
-// MatchesPassword compares a plaintext password string against a stored bcrypt hash 
+// MatchesPassword compares a plaintext password string against a stored bcrypt hash
 // string to see if they match. Returns true if they match, false otherwise.
 func MatchesPassword(plaintextPassword, hashedEntry string) bool {
 	err := bcrypt.CompareHashAndPassword([]byte(hashedEntry), []byte(plaintextPassword))

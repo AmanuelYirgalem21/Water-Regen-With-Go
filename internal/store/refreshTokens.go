@@ -10,7 +10,6 @@ type RefreshTokenStore struct {
 	db *sql.DB
 }
 
-
 type RefreshToken struct {
 	Id        int64     `json:"id"`
 	UserId    int64     `json:"userId"`
@@ -20,12 +19,10 @@ type RefreshToken struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-
 type RefreshSession struct {
 	UserId   int64
 	UserType string
 }
-
 
 // CreateRefreshToken inserts a new secure hashed refresh token session into the storage layer.
 // It maps database-generated metrics back into the provided struct reference model.
@@ -60,8 +57,6 @@ func (s *RefreshTokenStore) CreateRefreshToken(ctx context.Context, token *Refre
 	return nil
 }
 
-
-
 // RotateSession verifies an active refresh token hash, ensures it hasn't expired,
 // and extends its expiration date by the configured duration.
 func (s *RefreshTokenStore) RotateSession(ctx context.Context, tokenHash string, extendBy time.Duration) (*RefreshSession, error) {
@@ -84,8 +79,8 @@ func (s *RefreshTokenStore) RotateSession(ctx context.Context, tokenHash string,
 
 	var session RefreshSession
 	err := s.db.QueryRowContext(
-		ctx, 
-		query, 
+		ctx,
+		query,
 		secondsParam, // $1 (plain integer, no driver type magic involved)
 		tokenHash,    // $2
 	).Scan(

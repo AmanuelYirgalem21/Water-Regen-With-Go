@@ -60,7 +60,7 @@ func main() {
 				exp:    env.GetDuration("JWT_EXP", time.Hour*24),
 			},
 			refreshToken: refreshTokenConfig{
-				exp: env.GetDuration("REFRESH_TOKEN_EXP", time.Hour*24*7),
+				exp:      env.GetDuration("REFRESH_TOKEN_EXP", time.Hour*24*7),
 				extendBy: env.GetDuration("EXTEND_REFRESH_TOKEN_BY", time.Hour*24),
 			},
 		},

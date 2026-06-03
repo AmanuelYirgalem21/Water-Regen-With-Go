@@ -3,8 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
-	"time"
 	"errors"
+	"time"
 
 	"github.com/lib/pq"
 )
@@ -15,7 +15,7 @@ type UserStore struct {
 
 type User struct {
 	Id           int64     `json:"id"`
-	Username     string    `json:"username" omitempty:"true"`
+	UserName     string    `json:"userName" omitempty:"true"`
 	PhoneNumber  string    `json:"phoneNumber"`
 	PasswordHash string    `json:"passwordHash"`
 	Status       string    `json:"status"`
@@ -36,11 +36,11 @@ func (s *UserStore) GetByPhone(ctx context.Context, phoneNumber string) (*User, 
 
 	var user User
 	// Use sql.NullString to safely collect nullable database strings without crashing Go
-	var nullableUsername, nullablePasswordHash sql.NullString
+	var nullableUserName, nullablePasswordHash sql.NullString
 
 	err := s.db.QueryRowContext(ctx, query, phoneNumber).Scan(
 		&user.Id,
-		&nullableUsername,
+		&nullableUserName,
 		&user.PhoneNumber,
 		&nullablePasswordHash,
 		&user.Status,
@@ -59,10 +59,10 @@ func (s *UserStore) GetByPhone(ctx context.Context, phoneNumber string) (*User, 
 	}
 
 	// Safely unpack the values into your plain string struct properties
-	if nullableUsername.Valid {
-		user.Username = nullableUsername.String
+	if nullableUserName.Valid {
+		user.UserName = nullableUserName.String
 	} else {
-		user.Username = "" // Keeps it empty if pending
+		user.UserName = "" // Keeps it empty if pending
 	}
 
 	if nullablePasswordHash.Valid {
@@ -109,8 +109,6 @@ func (s *UserStore) CreatePendingUser(ctx context.Context, user *User) error {
 	return nil
 }
 
-
-
 // CompletePendingUser updates a pending user's username and password hash, moving them to 'complete' status.
 // It explicitly guards against hijacking by enforcing that the existing status must be 'pending'.
 func (s *UserStore) CompletePendingUser(ctx context.Context, id int64, username, passwordHash string) (*User, error) {
@@ -127,7 +125,7 @@ func (s *UserStore) CompletePendingUser(ctx context.Context, id int64, username,
 	var user User
 	err := s.db.QueryRowContext(ctx, query, username, passwordHash, id).Scan(
 		&user.Id,
-		&user.Username,
+		&user.UserName,
 		&user.PhoneNumber,
 		&user.PasswordHash,
 		&user.Status,
@@ -155,7 +153,6 @@ func (s *UserStore) CompletePendingUser(ctx context.Context, id int64, username,
 	return &user, nil
 }
 
-
 // GetByUsername fetches an active profile using their registration username handle.
 // It explicitly requires the profile status to be 'complete'.
 func (s *UserStore) GetByUsername(ctx context.Context, username string) (*User, error) {
@@ -171,7 +168,7 @@ func (s *UserStore) GetByUsername(ctx context.Context, username string) (*User, 
 	var user User
 	err := s.db.QueryRowContext(ctx, query, username).Scan(
 		&user.Id,
-		&user.Username,
+		&user.UserName,
 		&user.PhoneNumber,
 		&user.PasswordHash,
 		&user.Status,
@@ -191,7 +188,6 @@ func (s *UserStore) GetByUsername(ctx context.Context, username string) (*User, 
 
 	return &user, nil
 }
-
 
 func (s *UserStore) GetById(ctx context.Context, id int64) (*User, error) {
 	query := `
@@ -206,7 +202,7 @@ func (s *UserStore) GetById(ctx context.Context, id int64) (*User, error) {
 	var user User
 	err := s.db.QueryRowContext(ctx, query, id).Scan(
 		&user.Id,
-		&user.Username,
+		&user.UserName,
 		&user.PhoneNumber,
 		&user.PasswordHash,
 		&user.Status,
@@ -226,7 +222,6 @@ func (s *UserStore) GetById(ctx context.Context, id int64) (*User, error) {
 
 	return &user, nil
 }
-
 
 func (s *UserStore) ResetPassword(ctx context.Context, id int64, newPasswordHash string) error {
 	query := `
@@ -251,4 +246,25 @@ func (s *UserStore) ResetPassword(ctx context.Context, id int64, newPasswordHash
 	}
 
 	return nil
+}
+
+
+// CreateOAuthBaseUser provisions a fresh user profile in the system with an initial 'pending' state.
+func (s *UserStore) CreateOAuthBaseUser(ctx context.Context, user *User) error {
+	query := `
+		INSERT INTO users (status, user_type) 
+		VALUES ('pending', 'normal_user') 
+		RETURNING id, status, user_type, created_at, updated_at;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	return s.db.QueryRowContext(ctx, query).Scan(
+		&user.Id,
+		&user.Status,
+		&user.UserType,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
 }

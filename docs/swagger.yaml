@@ -1,4 +1,132 @@
 basePath: /v1
+definitions:
+  cmd_api.CompleteProfileRequestPayload:
+    properties:
+      id:
+        type: integer
+      password:
+        maxLength: 20
+        minLength: 8
+        type: string
+      userName:
+        maxLength: 20
+        minLength: 5
+        type: string
+    required:
+    - id
+    - password
+    - userName
+    type: object
+  cmd_api.CompleteProfileResponseData:
+    properties:
+      accessToken:
+        type: string
+      id:
+        type: integer
+      refreshToken:
+        type: string
+      userStatus:
+        description: Will be 'complete'
+        type: string
+    type: object
+  cmd_api.EnvelopeErrorResponse:
+    properties:
+      error:
+        type: string
+    type: object
+  cmd_api.EnvelopeSuccessResponse:
+    properties:
+      data: {}
+      message:
+        type: string
+    type: object
+  cmd_api.LoginRequestPayload:
+    properties:
+      password:
+        maxLength: 20
+        minLength: 8
+        type: string
+      userName:
+        maxLength: 20
+        minLength: 5
+        type: string
+    required:
+    - password
+    - userName
+    type: object
+  cmd_api.LoginResponseData:
+    properties:
+      accessToken:
+        type: string
+      id:
+        type: integer
+      refreshToken:
+        type: string
+      userType:
+        type: string
+    type: object
+  cmd_api.RefreshTokenRequestPayload:
+    properties:
+      refreshToken:
+        type: string
+    required:
+    - refreshToken
+    type: object
+  cmd_api.RefreshTokenResponseData:
+    properties:
+      accessToken:
+        type: string
+      id:
+        type: integer
+      refreshToken:
+        type: string
+    type: object
+  cmd_api.ResetPasswordRequestPayload:
+    properties:
+      password:
+        maxLength: 72
+        minLength: 8
+        type: string
+      resetToken:
+        type: string
+    required:
+    - password
+    - resetToken
+    type: object
+  cmd_api.SendCodeRequestPayload:
+    properties:
+      phoneNumber:
+        type: string
+    required:
+    - phoneNumber
+    type: object
+  cmd_api.SendCodeResponse:
+    properties:
+      expiresAt:
+        type: string
+    type: object
+  cmd_api.VerifyCodeRequestPayload:
+    properties:
+      code:
+        type: string
+      phoneNumber:
+        type: string
+    required:
+    - code
+    - phoneNumber
+    type: object
+  cmd_api.VerifyCodeResponseData:
+    properties:
+      id:
+        type: integer
+      resetToken:
+        description: 'Added: Omitempty ensures it is hidden during normal registration'
+        type: string
+      userName:
+        type: string
+      userStatus:
+        type: string
+    type: object
 info:
   contact:
     email: support@swagger.io
@@ -10,7 +138,320 @@ info:
     url: http://www.apache.org/licenses/LICENSE-2.0.html
   termsOfService: http://swagger.io/terms/
   title: Water Regen API
-paths: {}
+paths:
+  /v1/auth/complete-profile:
+    post:
+      consumes:
+      - application/json
+      description: Finalizes onboarding for a pending user by saving their unique
+        username and hashed password, then issues an Access Token and raw Refresh
+        Token.
+      parameters:
+      - description: Profile completion payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.CompleteProfileRequestPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Account registration finalized successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.CompleteProfileResponseData'
+              type: object
+        "400":
+          description: Malformed payload, validation errors, or username already taken
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: Invalid account reference or registration is already complete
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal hashing, data mapping, or storage tracking failure
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Complete user profile setup
+      tags:
+      - Auth
+  /v1/auth/google/callback:
+    get:
+      description: Receives the short-lived authorization code from Google, exchanges
+        it for identity tokens, evaluates the registration state matrix, auto-creates
+        pending users, and issues JWT sessions or forces profile redirection loops.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Login successful. JWT issued.
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+        "302":
+          description: Redirects browser to /signup-complete if account is pending
+            or brand new
+        "400":
+          description: Missing authorization parameter parameters
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal server error or identity exchange mutation fault
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Handle Google OAuth Callback Verification
+      tags:
+      - Auth
+  /v1/auth/google/login:
+    get:
+      description: Generates a secure, short-lived cryptographic state parameter to
+        protect against CSRF, constructs the Google authorization URL using nested
+        config properties, and issues a 302 redirect.
+      produces:
+      - application/json
+      responses:
+        "302":
+          description: Redirects browser to accounts.google.com
+        "500":
+          description: State generation failure
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Initiate Google OAuth Handshake Redirection
+      tags:
+      - Auth
+  /v1/auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Validates account credentials against stored values and generates
+        an authorized cryptographic session pair.
+      parameters:
+      - description: User credentials login payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.LoginRequestPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: User authenticated successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.LoginResponseData'
+              type: object
+        "400":
+          description: Malformed payload data or validation failure
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: Invalid username or password combinations
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal cryptographic execution or storage query failure
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: User session Authentication via Username and Password
+      tags:
+      - Auth
+  /v1/auth/refresh-token:
+    post:
+      consumes:
+      - application/json
+      description: Validates an active plaintext refresh token, extends its database
+        expiration lifespan by EXTEND_REFRESH_TOKEN_BY, and issues a new valid Access
+        Token.
+      parameters:
+      - description: Session renewal payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.RefreshTokenRequestPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Session renewed and tokens issued cleanly
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.RefreshTokenResponseData'
+              type: object
+        "400":
+          description: Malformed payload request or validation failure
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: Refresh token is invalid, revoked, or expired
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal token generation or database operation failure
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Rotate session credentials via Refresh Token
+      tags:
+      - Auth
+  /v1/auth/reset-password:
+    post:
+      consumes:
+      - application/json
+      description: Updates a user's password securely by checking a short-lived password
+        reset token. Enforces security requirements, including verifying that the
+        new password does not match the existing username handle, and invalidates
+        the token immediately upon completion.
+      parameters:
+      - description: Password reset payload including secure token string and new
+          password string
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.ResetPasswordRequestPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Password reset successfully. Please log in.
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+        "400":
+          description: Malformed payload data, validation constraints failure, or
+            password matches username
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: The reset token is invalid, has expired, or is unauthorized
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal server error, database mutation fault, or cryptographic
+            processing failure
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Reset user password using verification token
+      tags:
+      - Auth
+  /v1/auth/send-code/{codeType}:
+    post:
+      consumes:
+      - application/json
+      description: Parses incoming requests, validates parameters, and dispatches
+        verification payloads
+      parameters:
+      - description: The context pathway tracking state intent
+        enum:
+        - register
+        - reset
+        in: path
+        name: codeType
+        required: true
+        type: string
+      - description: Inbound data parameters holding contact strings
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.SendCodeRequestPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Verification code sent successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.SendCodeResponse'
+              type: object
+        "400":
+          description: Malformed request payload, invalid route paths, or structural
+            validation constraints violation
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "429":
+          description: Rate limit threshold reached (60-second operational cooldown
+            window is active)
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal network, database runtime, or external transmission
+            pipeline exception
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Transmit verification token codes out to target endpoints
+      tags:
+      - Auth
+  /v1/auth/verify-code/{codeType}:
+    post:
+      consumes:
+      - application/json
+      description: Validates the inbound 6-digit cryptographic text PIN against localized
+        storage hashes. If context matches 'register' and the visitor identity profiles
+        do not exist, a baseline row is provisioned in a pending state. If context
+        matches 'reset', the user status matrix is checked, and a unique, one-time
+        alphanumeric password recovery token is initialized and returned.
+      parameters:
+      - description: The verification workflow execution scope context
+        enum:
+        - register
+        - reset
+        in: path
+        name: codeType
+        required: true
+        type: string
+      - description: Verification token signature payload matching the customer's
+          identity
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.VerifyCodeRequestPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Verification matched successfully. Data object yields 'resetToken'
+            ONLY on reset context execution, and null/omitted string structures on
+            registration branches
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.VerifyCodeResponseData'
+              type: object
+        "400":
+          description: Inbound request payload malformed or failed parameters structural
+            criteria schema constraints
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: The verification code provided is invalid, has passed its expiration
+            lifespan, or access was denied by identity matrix constraints
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Unexpected state store database faults, context tracking timeouts,
+            or internal token generation library dropouts
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Verify SMS code context and state transition vectors
+      tags:
+      - Auth
 securityDefinitions:
   ApiKeyAuth:
     in: header

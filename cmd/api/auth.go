@@ -1,16 +1,16 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
-	"strings"
 	"net/url"
-	"encoding/json"
+	"strings"
+	"time"
 
-	"github.com/waterregen/backend/internal/store"
 	"github.com/go-chi/chi/v5"
+	"github.com/waterregen/backend/internal/store"
 )
 
 type SendCodeRequestPayload struct {
@@ -18,16 +18,15 @@ type SendCodeRequestPayload struct {
 }
 
 type SendCodeRequestParams struct {
-        CodeType string `validate:"required,oneof=register reset"`
+	CodeType string `validate:"required,oneof=register reset"`
 }
-
-type VerifyCodeRequestParams struct {
-        CodeType string `validate:"required,oneof=register reset"`
-}
-
 
 type SendCodeResponse struct {
 	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type VerifyCodeRequestParams struct {
+	CodeType string `validate:"required,oneof=register reset"`
 }
 
 type VerifyCodeRequestPayload struct {
@@ -36,23 +35,23 @@ type VerifyCodeRequestPayload struct {
 }
 
 type VerifyCodeResponseData struct {
-    Id         int64   `json:"id"`
-    UserStatus string  `json:"userStatus"`
-    Username   *string `json:"username"`
-    ResetToken *string `json:"resetToken,omitempty"` // Added: Omitempty ensures it is hidden during normal registration
+	Id         int64   `json:"id"`
+	UserStatus string  `json:"userStatus"`
+	UserName   *string `json:"userName"`
+	ResetToken *string `json:"resetToken,omitempty"` // Added: Omitempty ensures it is hidden during normal registration
 }
 
 type CompleteProfileRequestPayload struct {
 	Id       int64  `json:"id" validate:"required,gt=0"`
-	Username string `json:"userName" validate:"required,min=5,max=20,customUsername"`
-	Password string `json:"password" validate:"required,min=8,max=20,customPassword,nefield=Username"`
+	UserName string `json:"userName" validate:"required,min=5,max=20,customUsername"`
+	Password string `json:"password" validate:"required,min=8,max=20,customPassword,nefield=UserName"`
 }
 
 type CompleteProfileResponseData struct {
-	Id					  int64     `json:"id"`
-	AccessToken           string    `json:"accessToken"`
-	RefreshToken          string    `json:"refreshToken"`
-	UserStatus            string    `json:"userStatus"` // Will be 'complete'
+	Id           int64  `json:"id"`
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+	UserStatus   string `json:"userStatus"` // Will be 'complete'
 }
 
 type RefreshTokenRequestPayload struct {
@@ -66,7 +65,7 @@ type RefreshTokenResponseData struct {
 }
 
 type LoginRequestPayload struct {
-	Username string `json:"username" validate:"required,min=5,max=20,customUsername"`
+	UserName string `json:"userName" validate:"required,min=5,max=20,customUsername"`
 	Password string `json:"password" validate:"required,min=8,max=20"`
 }
 
@@ -74,29 +73,46 @@ type LoginResponseData struct {
 	Id           int64  `json:"id"`
 	AccessToken  string `json:"accessToken"`
 	RefreshToken string `json:"refreshToken"`
-	UserType   string `json:"userType"` 
+	UserType     string `json:"userType"`
 }
-
 
 type ResetPasswordRequestPayload struct {
-	ResetToken    string `json:"resetToken" validate:"required"`
-	Password string `json:"password" validate:"required,min=8,max=72,customPassword"`
+	ResetToken string `json:"resetToken" validate:"required"`
+	Password   string `json:"password" validate:"required,min=8,max=20,customPassword"`
 }
 
+// GoogleTokenResponse maps the outbound token exchange payload returned by Google
+type GoogleTokenResponse struct {
+	AccessToken string `json:"access_token"`
+	IdToken     string `json:"id_token"`
+	ExpiresIn   int    `json:"expires_in"`
+	TokenType   string `json:"token_type"`
+}
 
-// sendCodeHandler godoc
-//  @Summary        Send SMS verification code
-//  @Description    Generates a cryptographically secure 6-digit verification code, saves its SHA-256 hash locally, and transmits it via AfroMessage. Isolated via codeType path parameters to guarantee registration and reset token contexts do not collide.
-//  @Tags           auth
-//  @Accept         json
-//  @Produce        json
-//  @Param          codeType        path      string                  true    "The verification intent context" Enums(register, reset)
-//  @Param          payload         body      SendCodeRequestPayload  true    "User's Ethiopian mobile phone number payload"
-//  @Success        200             {object}  main.Envelope{message=string,data=SendCodeResponse} "Verification code transmitted cleanly"//  @Failure        400             {object}  main.Envelope{error=string} "Malformed request payload, invalid route paths, or structural validation constraints violation"
-//  @Failure        429             {object}  main.Envelope{error=string} "Rate limit threshold breached. Action throttled under active cool-down window constraints"
-//  @Failure        500             {object}  main.Envelope{error=string} "Internal database storage fault or external AfroMessage gateway dropouts"
-//  @Router         /v1/auth/send-code/{codeType} [post]
+// GoogleUserInfo maps the identity metadata profile returned by Google's resource server
+type GoogleUserInfo struct {
+	Sub           string `json:"sub"` // Google's permanent, unique user identifier string
+	Email         string `json:"email"`
+	Name          string `json:"name"`
+	VerifiedEmail bool   `json:"verified_email"`
+}
 
+type GoogleOAuthResponseData = LoginResponseData
+
+// SendCodeHandler Dispatches real physical verification tokens across external vendor channels
+//
+//	@Summary		Transmit verification token codes out to target endpoints
+//	@Description	Parses incoming requests, validates parameters, and dispatches verification payloads
+//	@Tags			Auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			codeType	path		string											true	"The context pathway tracking state intent"	Enums(register, reset)
+//	@Param			payload		body		SendCodeRequestPayload							true	"Inbound data parameters holding contact strings"
+//	@Success		200			{object}	EnvelopeSuccessResponse{data=SendCodeResponse}	"Verification code sent successfully"
+//	@Failure		400			{object}	EnvelopeErrorResponse							"Malformed request payload, invalid route paths, or structural validation constraints violation"
+//	@Failure		429			{object}	EnvelopeErrorResponse							"Rate limit threshold reached (60-second operational cooldown window is active)"
+//	@Failure		500			{object}	EnvelopeErrorResponse							"Internal network, database runtime, or external transmission pipeline exception"
+//	@Router			/v1/auth/send-code/{codeType} [post]
 func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) {
 	// 1. Initialize an instance of your globally defined struct
 	var params SendCodeRequestParams
@@ -127,25 +143,25 @@ func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// 1. COOL-DOWN RATE LIMIT GUARD (NOW ISOLATED BY CODE TYPE CONTEXT)
-    // We pass params.CodeType so the rate limit only applies to this specific flow
-    existingCode, err := app.store.Auth.GetVerificationCodeByPhoneAndType(r.Context(), payload.PhoneNumber, params.CodeType)
-    if err == nil {
-        // A record exists for this specific type! Evaluate the cool-down window
-        timePassed := time.Since(existingCode.UpdatedAt)
-        coolDownDuration := 60 * time.Second
+	// We pass params.CodeType so the rate limit only applies to this specific flow
+	existingCode, err := app.store.Auth.GetVerificationCodeByPhoneAndType(r.Context(), payload.PhoneNumber, params.CodeType)
+	if err == nil {
+		// A record exists for this specific type! Evaluate the cool-down window
+		timePassed := time.Since(existingCode.UpdatedAt)
+		coolDownDuration := 60 * time.Second
 
-        if timePassed < coolDownDuration {
-            remainingSeconds := int((coolDownDuration - timePassed).Seconds())
-            retryAfterStr := fmt.Sprintf("%d", remainingSeconds)
+		if timePassed < coolDownDuration {
+			remainingSeconds := int((coolDownDuration - timePassed).Seconds())
+			retryAfterStr := fmt.Sprintf("%d", remainingSeconds)
 
-            app.rateLimitExceededResponse(w, r, retryAfterStr)
-            return
-        }
-    } else if !errors.Is(err, store.ErrNotFound) {
-        wrappedErr := fmt.Errorf("failed looking up existing verification record tracking states for %s: %w", params.CodeType, err)
-        app.internalServerError(w, r, wrappedErr)
-        return
-    }
+			app.rateLimitExceededResponse(w, r, retryAfterStr)
+			return
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		wrappedErr := fmt.Errorf("failed looking up existing verification record tracking states for %s: %w", params.CodeType, err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
 
 	plainCode, err := generateVerificationCode(6)
 	if err != nil {
@@ -175,12 +191,12 @@ func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) 
 	// Execute Send routine passing original baseline context pipeline vectors safely
 	if err := app.sms.Send(r.Context(), verificationCode.PhoneNumber, smsMessageText); err != nil {
 		// Wrap the short description around the original error using %w
-		wrappedErr := fmt.Errorf("failed transmitting outward verification payload stream: %w", err)
+		wrappedErr := fmt.Errorf("failed transmitting [SMS] outward verification payload stream: %w", err)
 		app.internalServerError(w, r, wrappedErr)
 		return
 	}
 
-	app.logger.Infow("verification transaction completed cleanly over transmission lines", "target", verificationCode.PhoneNumber)
+	app.logger.Infow("verification transaction [SENDING SMS] completed cleanly over transmission lines", "target", verificationCode.PhoneNumber)
 
 	responseData := SendCodeResponse{
 		ExpiresAt: verificationCode.ExpiresAt,
@@ -194,19 +210,19 @@ func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) 
 }
 
 // verifyCodeHandler godoc
-//  @Summary        Verify SMS code context and state transition vectors
-//  @Description    Validates the inbound 6-digit cryptographic text PIN against localized storage hashes. If context matches 'register' and the visitor identity profiles do not exist, a baseline row is provisioned in a pending state. If context matches 'reset', the user status matrix is checked, and a unique, one-time alphanumeric password recovery token is initialized and returned.
-//  @Tags           auth
-//  @Accept         json
-//  @Produce        json
-//  @Param          codeType        path      string                    true    "The verification workflow execution scope context" Enums(register, reset)
-//  @Param          payload         body      VerifyCodeRequestPayload  true    "Verification token signature payload matching the customer's identity"
-//  @Success        200             {object}  main.Envelope{message=string,data=VerifyCodeResponseData} "Verification matched successfully. Data object yields 'resetToken' ONLY on reset context execution, and null/omitted string structures on registration branches"
-//  @Failure        400             {object}  main.Envelope{error=string} "Inbound request payload malformed or failed parameters structural criteria schema constraints"
-//  @Failure        401             {object}  main.Envelope{error=string} "The verification code provided is invalid, has passed its expiration lifespan, or access was denied by identity matrix constraints"
-//  @Failure        500             {object}  main.Envelope{error=string} "Unexpected state store database faults, context tracking timeouts, or internal token generation library dropouts"
-//  @Router         /v1/auth/verify-code/{codeType} [post]
-
+//
+//	@Summary		Verify SMS code context and state transition vectors
+//	@Description	Validates the inbound 6-digit cryptographic text PIN against localized storage hashes. If context matches 'register' and the visitor identity profiles do not exist, a baseline row is provisioned in a pending state. If context matches 'reset', the user status matrix is checked, and a unique, one-time alphanumeric password recovery token is initialized and returned.
+//	@Tags			Auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			codeType	path		string													true	"The verification workflow execution scope context"	Enums(register, reset)
+//	@Param			payload		body		VerifyCodeRequestPayload								true	"Verification token signature payload matching the customer's identity"
+//	@Success		200			{object}	EnvelopeSuccessResponse{data=VerifyCodeResponseData}	"Verification matched successfully. Data object yields 'resetToken' ONLY on reset context execution, and null/omitted string structures on registration branches"
+//	@Failure		400			{object}	EnvelopeErrorResponse									"Inbound request payload malformed or failed parameters structural criteria schema constraints"
+//	@Failure		401			{object}	EnvelopeErrorResponse									"The verification code provided is invalid, has passed its expiration lifespan, or access was denied by identity matrix constraints"
+//	@Failure		500			{object}	EnvelopeErrorResponse									"Unexpected state store database faults, context tracking timeouts, or internal token generation library dropouts"
+//	@Router			/v1/auth/verify-code/{codeType} [post]
 func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request) {
 	// 1. Initialize an instance of your globally defined struct
 	var params VerifyCodeRequestParams
@@ -243,12 +259,12 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 			// Include the specific codeType context in the wrapped error for internal debugging logs
 			wrappedErr := fmt.Errorf("no verification record found for phone number under context '%s': %w", params.CodeType, err)
 
-			// Return a clean, security-conscious message to the user. 
+			// Return a clean, security-conscious message to the user.
 			// (We explicitly avoid telling the client *why* it failed to prevent phone-enumeration scanning)
 			app.unauthorizedErrorResponse(w, r, wrappedErr, "The verification code is invalid or has expired")
 			return
 		}
-		
+
 		// Handle database connectivity or context deadline issues
 		wrappedErr := fmt.Errorf("database query failure during verification state lookup for %s: %w", params.CodeType, err)
 		app.internalServerError(w, r, wrappedErr)
@@ -332,7 +348,7 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 			ExpiresAt: time.Now().Add(app.config.resetToken.exp),
 		}
 
-		// Persist to password_reset_tokens table. Your SQL statement inside should handle 
+		// Persist to password_reset_tokens table. Your SQL statement inside should handle
 		// "ON CONFLICT (user_id) DO UPDATE" to preserve the clean 1:1 relationship state.
 		if err := app.store.ResetTokens.CreatePasswordResetToken(r.Context(), resetTokenModel); err != nil {
 			wrappedErr := fmt.Errorf("failed saving password reset token state to storage: %w", err)
@@ -368,16 +384,16 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 	}
 
 	// 9. RESPONSE MAPPING & POINTER ENVELOPE STRUCTURING
-	var responseUsername *string
+	var responseUserName *string
 	if targetUser.Status == "complete" {
-		usernameVal := targetUser.Username
-		responseUsername = &usernameVal
+		userNameVal := targetUser.UserName
+		responseUserName = &userNameVal
 	}
 
 	responsePayload := VerifyCodeResponseData{
 		Id:         targetUser.Id,
 		UserStatus: targetUser.Status,
-		Username:   responseUsername,
+		UserName:   responseUserName,
 		ResetToken: responseResetToken, // Will pass raw string if reset, or omit completely if register
 	}
 
@@ -387,20 +403,19 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 	}
 }
 
-
 // completeProfileHandler godoc
+//
 //	@Summary		Complete user profile setup
 //	@Description	Finalizes onboarding for a pending user by saving their unique username and hashed password, then issues an Access Token and raw Refresh Token.
-//	@Tags			auth
+//	@Tags			Auth
 //	@Accept			json
 //	@Produce		json
-//	@Param			payload	body		CompleteProfileRequestPayload										true	"Profile completion payload"
-//	@Success		200		{object}	main.Envelope{message=string,data=CompleteProfileResponseData}		"Account registration finalized successfully"
-//	@Failure		400		{object}	main.Envelope{error=string}											"Malformed payload, validation errors, or username already taken"
-//	@Failure		401		{object}	main.Envelope{error=string}											"Invalid account reference or registration is already complete"
-//	@Failure		500		{object}	main.Envelope{error=string}											"Internal hashing, data mapping, or storage tracking failure"
+//	@Param			payload	body		CompleteProfileRequestPayload								true	"Profile completion payload"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=CompleteProfileResponseData}	"Account registration finalized successfully"
+//	@Failure		400		{object}	EnvelopeErrorResponse										"Malformed payload, validation errors, or username already taken"
+//	@Failure		401		{object}	EnvelopeErrorResponse										"Invalid account reference or registration is already complete"
+//	@Failure		500		{object}	EnvelopeErrorResponse										"Internal hashing, data mapping, or storage tracking failure"
 //	@Router			/v1/auth/complete-profile [post]
-
 func (app *application) completeProfileHandler(w http.ResponseWriter, r *http.Request) {
 	var payload CompleteProfileRequestPayload
 
@@ -427,7 +442,7 @@ func (app *application) completeProfileHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	// 2. MUTATE IDENTITY STATE ATOMICALLY
-	updatedUser, err := app.store.Users.CompletePendingUser(r.Context(), payload.Id, payload.Username, passwordHashStr)
+	updatedUser, err := app.store.Users.CompletePendingUser(r.Context(), payload.Id, payload.UserName, passwordHashStr)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			// This covers situations where the ID doesn't exist, OR it is already 'complete' (preventing modification)
@@ -435,10 +450,10 @@ func (app *application) completeProfileHandler(w http.ResponseWriter, r *http.Re
 			app.unauthorizedErrorResponse(w, r, logErr, "Action unauthorized: Invalid account reference or registration is already complete")
 			return
 		}
-		
+
 		// Cleanly catch the domain conflict error
 		if errors.Is(err, store.ErrConflict) {
-			app.badRequestResponse(w, r, fmt.Errorf("username '%s' is already taken", payload.Username))
+			app.badRequestResponse(w, r, fmt.Errorf("username '%s' is already taken", payload.UserName))
 			return
 		}
 
@@ -456,7 +471,6 @@ func (app *application) completeProfileHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-
 	plainRefreshToken, err := generateRandomTokenString()
 	if err != nil {
 		wrappedErr := fmt.Errorf("failed generating cryptographic security refresh entropy blocks: %w", err)
@@ -464,17 +478,14 @@ func (app *application) completeProfileHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-
 	refreshHashStr := HashToken(plainRefreshToken)
 	refreshTokenExpiry := time.Now().Add(app.config.auth.refreshToken.exp)
-
 
 	refreshTokenModel := &store.RefreshToken{
 		UserId:    updatedUser.Id,
 		TokenHash: refreshHashStr,
 		ExpiresAt: refreshTokenExpiry,
 	}
-
 
 	if err := app.store.RefreshTokens.CreateRefreshToken(r.Context(), refreshTokenModel); err != nil {
 		wrappedErr := fmt.Errorf("failed serialization persisting refresh token vector blocks: %w", err)
@@ -484,10 +495,10 @@ func (app *application) completeProfileHandler(w http.ResponseWriter, r *http.Re
 
 	// 4. PACK AND STREAM SECURE LOGGED-IN LIFE VECTOR TO CLIENT
 	responsePayload := CompleteProfileResponseData{
-		Id:                    updatedUser.Id,
-		AccessToken:           accessToken,
-		RefreshToken:          plainRefreshToken,
-		UserStatus:            updatedUser.Status, // Evaluates clean to 'complete'
+		Id:           updatedUser.Id,
+		AccessToken:  accessToken,
+		RefreshToken: plainRefreshToken,
+		UserStatus:   updatedUser.Status, // Evaluates clean to 'complete'
 	}
 
 	if err := app.jsonResponse(w, http.StatusOK, "Account registration finalized successfully", responsePayload); err != nil {
@@ -496,19 +507,19 @@ func (app *application) completeProfileHandler(w http.ResponseWriter, r *http.Re
 	}
 }
 
-
 // refreshTokenHandler godoc
+//
 //	@Summary		Rotate session credentials via Refresh Token
 //	@Description	Validates an active plaintext refresh token, extends its database expiration lifespan by EXTEND_REFRESH_TOKEN_BY, and issues a new valid Access Token.
-//	@Tags			auth
+//	@Tags			Auth
 //	@Accept			json
 //	@Produce		json
-//	@Param			payload	body		RefreshTokenRequestPayload										true	"Session renewal payload"
-//	@Success		200		{object}	main.Envelope{message=string,data=RefreshTokenResponseData}		"Session renewed and tokens issued cleanly"
-//	@Failure		400		{object}	main.Envelope{error=string}											"Malformed payload request or validation failure"
-//	@Failure		401		{object}	main.Envelope{error=string}											"Refresh token is invalid, revoked, or expired"
-//	@Failure		500		{object}	main.Envelope{error=string}											"Internal token generation or database operation failure"
-//	@Router			/v1/auth/refresh-token [post]
+//	@Param			payload	body		RefreshTokenRequestPayload								true	"Session renewal payload"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=RefreshTokenResponseData}	"Session renewed and tokens issued cleanly"
+//	@Failure		400		{object}	EnvelopeErrorResponse									"Malformed payload request or validation failure"
+//	@Failure		401		{object}	EnvelopeErrorResponse									"Refresh token is invalid, revoked, or expired"
+//	@Failure		500		{object}	EnvelopeErrorResponse									"Internal token generation or database operation failure"
+//	@Router			/v1/auth/refresh [post]
 func (app *application) refreshTokenHandler(w http.ResponseWriter, r *http.Request) {
 	var payload RefreshTokenRequestPayload
 
@@ -552,7 +563,7 @@ func (app *application) refreshTokenHandler(w http.ResponseWriter, r *http.Reque
 
 	// 4. RESPOND BACK TO TRANSIT LINE WITH UPDATED LIFELINE PAIR
 	responsePayload := RefreshTokenResponseData{
-		Id:          session.UserId,
+		Id:           session.UserId,
 		AccessToken:  newAccessToken,
 		RefreshToken: payload.RefreshToken, // Return the original plaintext token back to the client
 	}
@@ -563,18 +574,18 @@ func (app *application) refreshTokenHandler(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-
 // loginHandler godoc
+//
 //	@Summary		User session Authentication via Username and Password
 //	@Description	Validates account credentials against stored values and generates an authorized cryptographic session pair.
-//	@Tags			auth
+//	@Tags			Auth
 //	@Accept			json
 //	@Produce		json
-//	@Param			payload	body		LoginRequestPayload												true	"User credentials login payload"
-//	@Success		200		{object}	main.Envelope{message=string,data=LoginResponseData}				"User authenticated successfully"
-//	@Failure		400		{object}	main.Envelope{error=string}											"Malformed payload data or validation failure"
-//	@Failure		401		{object}	main.Envelope{error=string}											"Invalid username or password combinations"
-//	@Failure		500		{object}	main.Envelope{error=string}											"Internal cryptographic execution or storage query failure"
+//	@Param			payload	body		LoginRequestPayload								true	"User credentials login payload"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=LoginResponseData}	"User authenticated successfully"
+//	@Failure		400		{object}	EnvelopeErrorResponse							"Malformed payload data or validation failure"
+//	@Failure		401		{object}	EnvelopeErrorResponse							"Invalid username or password combinations"
+//	@Failure		500		{object}	EnvelopeErrorResponse							"Internal cryptographic execution or storage query failure"
 //	@Router			/v1/auth/login [post]
 func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
 	var payload LoginRequestPayload
@@ -592,11 +603,11 @@ func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 1. LOOKUP USER SECURITY RECORD BY USERNAME
-	user, err := app.store.Users.GetByUsername(r.Context(), payload.Username)
+	user, err := app.store.Users.GetByUsername(r.Context(), payload.UserName)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			// Generic text masks identity discovery vulnerabilities completely
-			logErr := fmt.Errorf("login failed: username handle '%s' not found or not active", payload.Username)
+			logErr := fmt.Errorf("login failed: username handle '%s' not found or not active", payload.UserName)
 			app.unauthorizedErrorResponse(w, r, logErr, "Invalid username or password")
 			return
 		}
@@ -648,7 +659,7 @@ func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
 		Id:           user.Id,
 		AccessToken:  accessToken,
 		RefreshToken: plainRefreshToken,
-		UserType:   user.UserType, // Evaluates to 'complete'
+		UserType:     user.UserType, // Evaluates to 'complete'
 	}
 
 	if err := app.jsonResponse(w, http.StatusOK, "User authenticated successfully", responsePayload); err != nil {
@@ -657,21 +668,19 @@ func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-
-
 // resetPasswordHandler godoc
-//  @Summary        Reset user password using verification token
-//  @Description    Updates a user's password securely by checking a short-lived password reset token. Enforces security requirements, including verifying that the new password does not match the existing username handle, and invalidates the token immediately upon completion.
-//  @Tags           auth
-//  @Accept         json
-//  @Produce        json
-//  @Param          payload body        ResetPasswordRequestPayload true "Password reset payload including secure token string and new password string"
-//  @Success        200     {object}    main.Envelope{message=string} "Password reset successfully. Please log in."
-//  @Failure        400     {object}    main.Envelope{error=string}   "Malformed payload data, validation constraints failure, or password matches username"
-//  @Failure        401     {object}    main.Envelope{error=string}   "The reset token is invalid, has expired, or is unauthorized"
-//  @Failure        500     {object}    main.Envelope{error=string}   "Internal server error, database mutation fault, or cryptographic processing failure"
-//  @Router         /v1/auth/reset-password [post]
-
+//
+//	@Summary		Reset user password using verification token
+//	@Description	Updates a user's password securely by checking a short-lived password reset token. Enforces security requirements, including verifying that the new password does not match the existing username handle, and invalidates the token immediately upon completion.
+//	@Tags			Auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		ResetPasswordRequestPayload	true	"Password reset payload including secure token string and new password string"
+//	@Success		200		{object}	EnvelopeSuccessResponse		"Password reset successfully. Please log in."
+//	@Failure		400		{object}	EnvelopeErrorResponse		"Malformed payload data, validation constraints failure, or password matches username"
+//	@Failure		401		{object}	EnvelopeErrorResponse		"The reset token is invalid, has expired, or is unauthorized"
+//	@Failure		500		{object}	EnvelopeErrorResponse		"Internal server error, database mutation fault, or cryptographic processing failure"
+//	@Router			/v1/auth/reset-password [post]
 func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Request) {
 	var payload ResetPasswordRequestPayload
 
@@ -708,7 +717,7 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 	if time.Now().After(resetTokenRecord.ExpiresAt) {
 		// Clean up the expired entry asynchronously or inline to protect table space
 		_ = app.store.ResetTokens.DeletePasswordResetTokenByUserId(r.Context(), resetTokenRecord.UserId)
-		
+
 		logErr := fmt.Errorf("password reset token verified but past its operational lifetime threshold")
 		app.unauthorizedErrorResponse(w, r, logErr, "The password reset token is invalid or has expired")
 		return
@@ -727,7 +736,7 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 	}
 
 	// 4. ENFORCE THE USERNAME VS PASSWORD TRUTH MATRIX
-	if payload.Password == targetUser.Username {
+	if payload.Password == targetUser.UserName {
 		wrappedErr := fmt.Errorf("user ID %d attempted to use their username as their password security token", targetUser.Id)
 		app.badRequestResponse(w, r, wrappedErr)
 		return
@@ -740,7 +749,7 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// 6. UPDATE THE DATABASE RECORD 
+	// 6. UPDATE THE DATABASE RECORD
 	err = app.store.Users.ResetPassword(r.Context(), targetUser.Id, passwordHashStr)
 	if err != nil {
 		app.internalServerError(w, r, fmt.Errorf("failed updating password record: %w", err))
@@ -752,7 +761,7 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 	if err := app.store.ResetTokens.DeletePasswordResetTokenByUserId(r.Context(), targetUser.Id); err != nil {
 		// Log the error internally but do not fail the request since the user's password has updated successfully
 		wrappedErr := fmt.Errorf("post-reset token invalidation cleanup failed for user ID %d: %w", targetUser.Id, err)
-		app.logger.Error(wrappedErr.Error()) 
+		app.logger.Error(wrappedErr.Error())
 	}
 
 	// 8. RETURN SUCCESS
@@ -761,16 +770,15 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-
-
 // googleLoginHandler godoc
-//  @Summary        Initiate Google OAuth Handshake Redirection
-//  @Description    Generates a secure, short-lived cryptographic state parameter to protect against CSRF, constructs the Google authorization URL using nested config properties, and issues a 302 redirect.
-//  @Tags           auth
-//  @Produce        json
-//  @Success        302 "Redirects browser to accounts.google.com"
-//  @Failure        500 {object} main.Envelope{error=string} "State generation failure"
-//  @Router         /v1/auth/google/login [get]
+//
+//	@Summary		Initiate Google OAuth Handshake Redirection
+//	@Description	Generates a secure, short-lived cryptographic state parameter to protect against CSRF, constructs the Google authorization URL using nested config properties, and issues a 302 redirect.
+//	@Tags			Auth
+//	@Produce		json
+//	@Success		302	"Redirects browser to accounts.google.com"
+//	@Failure		500	{object}	EnvelopeErrorResponse	"State generation failure"
+//	@Router			/v1/auth/google/login [get]
 func (app *application) googleLoginHandler(w http.ResponseWriter, r *http.Request) {
     // 1. GENERATE SECURE STATE USING YOUR EXISTING UTILITY
     stateToken, err := generateRandomTokenString()
@@ -780,18 +788,28 @@ func (app *application) googleLoginHandler(w http.ResponseWriter, r *http.Reques
         return
     }
 
+    // NEW: SAVE THE STATE IN A SECURE, SHORT-LIVED COOKIE BEFORE REDIRECTING
+    http.SetCookie(w, &http.Cookie{
+        Name:     "oauth_state",
+        Value:    stateToken,
+        Path:     "/",
+        MaxAge:   600,            // 10 minutes is plenty of time to log in
+        HttpOnly: true,           // Crucial: Frontend JavaScript cannot steal this cookie
+        Secure:   true,           // In production, cookie only travels over HTTPS
+        SameSite: http.SameSiteLaxMode, // Protects cookie tracking context
+    })
+
     // 2. CONSTRUCT THE OUTBOUND URL USING YOUR CFG STRUCTURE
     googleAuthBaseURL := "https://accounts.google.com/o/oauth2/v2/auth"
-    
+
     params := url.Values{}
-    // Accessing via your specific nested config path: cfg.oauth.google
     params.Set("client_id", app.config.oauth.google.clientID)
     params.Set("redirect_uri", app.config.oauth.google.redirectURL)
     params.Set("response_type", "code")
     params.Set("scope", "openid profile email")
-    params.Set("state", stateToken)
+    params.Set("state", stateToken) // Google will return this exact string back to us
     params.Set("access_type", "offline")
-    params.Set("prompt", "select_account") // Ensures user can choose account every time
+    params.Set("prompt", "select_account") 
 
     finalRedirectURL := fmt.Sprintf("%s?%s", googleAuthBaseURL, params.Encode())
 
@@ -803,32 +821,17 @@ func (app *application) googleLoginHandler(w http.ResponseWriter, r *http.Reques
 
 
 
-// GoogleTokenResponse maps the outbound token exchange payload returned by Google
-type GoogleTokenResponse struct {
-	AccessToken string `json:"access_token"`
-	IdToken     string `json:"id_token"`
-	ExpiresIn   int    `json:"expires_in"`
-	TokenType   string `json:"token_type"`
-}
-
-// GoogleUserInfo maps the identity metadata profile returned by Google's resource server
-type GoogleUserInfo struct {
-	Sub           string `json:"sub"` // Google's permanent, unique user identifier string
-	Email         string `json:"email"`
-	Name          string `json:"name"`
-	VerifiedEmail bool   `json:"verified_email"`
-}
-
 // googleCallbackHandler godoc
-//  @Summary        Handle Google OAuth Callback Verification
-//  @Description    Receives the short-lived authorization code from Google, exchanges it for identity tokens, evaluates the registration state matrix, auto-creates pending users, and issues JWT sessions or forces profile redirection loops.
-//  @Tags           auth
-//  @Produce        json
-//  @Success        200  {object}  main.Envelope{message=string} "Login successful. JWT issued."
-//  @Success        302  "Redirects browser to /signup-complete if account is pending or brand new"
-//  @Failure        400  {object}  main.Envelope{error=string}   "Missing authorization parameter parameters"
-//  @Failure        500  {object}  main.Envelope{error=string}   "Internal server error or identity exchange mutation fault"
-//  @Router         /v1/auth/google/callback [get]
+//
+//	@Summary		Handle Google OAuth Callback Verification
+//	@Description	Receives the short-lived authorization code from Google, exchanges it for identity tokens, evaluates the registration state matrix, auto-creates pending users, and issues JWT sessions or forces profile redirection loops.
+//	@Tags			Auth
+//	@Produce		json
+//	@Success		200	{object}	EnvelopeSuccessResponse	"Login successful. JWT issued."
+//	@Success		302	"Redirects browser to /signup-complete if account is pending or brand new"
+//	@Failure		400	{object}	EnvelopeErrorResponse	"Missing authorization parameter parameters"
+//	@Failure		500	{object}	EnvelopeErrorResponse	"Internal server error or identity exchange mutation fault"
+//	@Router			/v1/auth/google/callback [get]
 func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -841,10 +844,33 @@ func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// (Optional check: cross-verify stateReceived against your short-lived cache store here if using state validations)
-	_ = stateReceived 
+	// 2. CRYPTOGRAPHIC STATE VALIDATION (No longer optional!)
+    // Retrieve the original state token we saved in the user's browser cookie
+    stateCookie, err := r.Cookie("oauth_state")
+    if err != nil {
+        app.badRequestResponse(w, r, errors.New("missing or expired security state cookie"))
+        return
+    }
 
-	// 2. EXCHANGE THE AUTHORIZATION CODE FOR GOOGLE ACCESS TOKENS
+    // Strict check: Does the state from Google match the cookie?
+    if stateReceived == "" || stateReceived != stateCookie.Value {
+        app.badRequestResponse(w, r, errors.New("unauthorized security state mismatch: possible CSRF fraud detected"))
+        return
+    }
+
+    // 3. STATE CLEANUP
+    // Delete the state cookie instantly since it has served its security purpose
+    http.SetCookie(w, &http.Cookie{
+        Name:     "oauth_state",
+        Path:     "/",
+        MaxAge:   -1, // -1 tells the browser to wipe it from memory immediately
+        HttpOnly: true,
+        Secure:   true,
+    })
+
+    app.logger.Infow("google oauth security check passed, proceeding to token exchange", "code", code)
+
+	// 4. EXCHANGE THE AUTHORIZATION CODE FOR GOOGLE ACCESS TOKENS
 	tokenURL := "https://oauth2.googleapis.com/token"
 	formValues := url.Values{}
 	formValues.Set("client_id", app.config.oauth.google.clientID)
@@ -876,7 +902,7 @@ func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// 3. FETCH THE UNIQUE GOOGLE USER PROFILE METADATA USING THE RETRIEVED ACCESS TOKEN
+	// 5. FETCH THE UNIQUE GOOGLE USER PROFILE METADATA USING THE RETRIEVED ACCESS TOKEN
 	userInfoURL := fmt.Sprintf("https://www.googleapis.com/oauth2/v3/userinfo?access_token=%s", url.QueryEscape(tokenData.AccessToken))
 	userResp, err := http.Get(userInfoURL)
 	if err != nil {
@@ -899,10 +925,10 @@ func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// 4. EXECUTE YOUR SYSTEM EVALUATION MATRIX
+	// 6. EXECUTE YOUR SYSTEM EVALUATION MATRIX
 	// Scan your tracking table for this unique Google identifier 'sub'
 	oauthAccount, err := app.store.OAuth.GetOAuthAccountByProviderDetails(ctx, "google", googleUser.Sub)
-	
+
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		wrappedErr := fmt.Errorf("database pipeline lookup failure checking existing social tracking keys: %w", err)
 		app.internalServerError(w, r, wrappedErr)
@@ -911,76 +937,37 @@ func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Req
 
 	var finalUserID int64
 
-	// // CONDITION A: BRAND NEW VISITOR (Google account doesn't exist in our DB yet)
-	// if errors.Is(err, store.ErrNotFound) {
-		
-	// 	// Run user creation and social tracking insertion inside an atomic transaction block
-	// 	err = app.store.wi(ctx, func(txStore *store.Storage) error {
-	// 		newUser := &store.User{}
-			
-	// 		// 1. Create base user profile inside your system (Default status: 'pending')
-	// 		if err := txStore.OAuth.CreateOAuthBaseUser(ctx, newUser); err != nil {
-	// 			return err
-	// 		}
-	// 		finalUserID = newUser.Id
+    // CONDITION A: BRAND NEW VISITOR (Google account doesn't exist in our DB yet)
+    if errors.Is(err, store.ErrNotFound) {
+        // 1. Initialize the structs with required business parameters
+        newUser := &store.User{
+            Status: "pending", // System baseline default status
+        }
+        
+        newOAuthMapping := &store.UserOAuthAccount{
+            Provider:           "google",
+            ProviderUserId:     googleUser.Sub,
+            LinkedDuringSignup: true, // Permanently lock the link down
+        }
 
-	// 		// 2. Map and lock the Google provider tracking coordinates
-	// 		newOAuthMapping := &store.UserOAuthAccount{
-	// 			UserId:             finalUserID,
-	// 			Provider:           "google",
-	// 			ProviderUserId:     googleUser.Sub,
-	// 			LinkedDuringSignup: true, // Lock the link permanently
-	// 		}
-	// 		return txStore.OAuth.CreateOAuthMapping(ctx, newOAuthMapping)
-	// 	})
+        // 2. Fire the encapsulated store transaction routine 
+        err = app.store.OAuth.RegisterNewOAuthUser(ctx, newUser, newOAuthMapping)
+        if err != nil {
+            wrappedErr := fmt.Errorf("transaction pipeline failed executing profile initialization routines: %w", err)
+            app.internalServerError(w, r, wrappedErr)
+            return
+        }
 
-	// 	if err != nil {
-	// 		wrappedErr := fmt.Errorf("transaction pipeline failed executing profile initialization routines: %w", err)
-	// 		app.internalServerError(w, r, wrappedErr)
-	// 		return
-	// 	}
+        // Capture the generated id populated by your RETURNING id database query
+        finalUserID = newUser.Id
 
-	// 	app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserID)
-		
-	// 	// Redirect to frontend traditional profile-completion step
-	// 	redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
-	// 	http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
-	// 	return
-	// }
+        app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserID)
 
-	// CONDITION A: BRAND NEW VISITOR (Google account doesn't exist in our DB yet)
-if errors.Is(err, store.ErrNotFound) {
-	
-	// 1. Create base user profile inside your system (Default status: 'pending')
-	newUser := &store.User{}
-	if err := app.store.OAuth.CreateOAuthBaseUser(ctx, newUser); err != nil {
-		wrappedErr := fmt.Errorf("failed provisioning base profile registration record: %w", err)
-		app.internalServerError(w, r, wrappedErr)
-		return
-	}
-	finalUserID = newUser.Id
-
-	// 2. Map and lock the Google provider tracking coordinates directly
-	newOAuthMapping := &store.UserOAuthAccount{
-		UserId:             finalUserID,
-		Provider:           "google",
-		ProviderUserId:     googleUser.Sub,
-		LinkedDuringSignup: true, // Lock the link permanently
-	}
-	
-	if err := app.store.OAuth.CreateOAuthMapping(ctx, newOAuthMapping); err != nil {
-		wrappedErr := fmt.Errorf("failed binding secure google identities tracker matrix: %w", err)
-		app.internalServerError(w, r, wrappedErr)
-		return
-	}
-
-	app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserID)
-	
-	// Redirect to frontend traditional profile-completion step
-	redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
-	http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
-	return
-}
+        // 3. Redirect to frontend traditional profile-completion step
+        redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
+        http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
+        return
+    }
 
 	// Extract details if the tracking row already existed
 	finalUserID = oauthAccount.UserId
@@ -988,7 +975,7 @@ if errors.Is(err, store.ErrNotFound) {
 	// CONDITION B: GOOGLE RECORD EXISTS, BUT THE CORE PROFILE STATUS IS STILL PENDING
 	if oauthAccount.UserStatus == "pending" {
 		app.logger.Infow("returning pending registration tracker caught, re-blocking session and redirecting", "user_id", finalUserID)
-		
+
 		// Bounce them back to the traditional signup-completion wizard
 		redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
 		http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
@@ -998,7 +985,7 @@ if errors.Is(err, store.ErrNotFound) {
 	// CONDITION C: GOOGLE RECORD EXISTS AND IS FULLY COMPLETE
 	app.logger.Infow("user identity successfully resolved and authorized via google track", "user_id", finalUserID)
 
-	// 5. ISSUE THE INTERNAL SYSTEM JWT SESSIONS
+	// 7. ISSUE THE INTERNAL SYSTEM JWT SESSIONS
 	// (Call your app token issuance logic here. Example assuming your token signature method style:)
 	/*
 		tokenPair, err := app.generateTokens(finalUserID)
@@ -1006,14 +993,53 @@ if errors.Is(err, store.ErrNotFound) {
 			app.internalServerError(w, r, err)
 			return
 		}
-		
+
 		if err := app.jsonResponse(w, http.StatusOK, "Login successful", tokenPair); err != nil {
 			app.internalServerError(w, r, err)
 		}
 	*/
 
-	// Placeholder fallback response acknowledging successful authorization pass
-	if err := app.jsonResponse(w, http.StatusOK, "Google authentication authorized successfully. User session ready.", map[string]int64{"userId": finalUserID}); err != nil {
-		app.internalServerError(w, r, err)
+	userIDStr := fmt.Sprintf("%d", finalUserID)
+	accessToken, err := app.authenticator.GenerateToken(userIDStr, oauthAccount.UserType)
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed generating access validation token mapping frames: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
 	}
+
+	plainRefreshToken, err := generateRandomTokenString()
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed generating cryptographic security refresh entropy blocks: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	refreshHashStr := HashToken(plainRefreshToken)
+	refreshTokenExpiry := time.Now().Add(app.config.auth.refreshToken.exp)
+
+	refreshTokenModel := &store.RefreshToken{
+		UserId:    finalUserID,
+		TokenHash: refreshHashStr,
+		ExpiresAt: refreshTokenExpiry,
+	}
+
+	if err := app.store.RefreshTokens.CreateRefreshToken(r.Context(), refreshTokenModel); err != nil {
+		wrappedErr := fmt.Errorf("failed serialization persisting refresh token vector blocks: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 4. EMBARK DATA PACKETS OUT INTO LINE TRANSIT STREAM
+	responsePayload := GoogleOAuthResponseData{
+		Id:           finalUserID,
+		AccessToken:  accessToken,
+		RefreshToken: plainRefreshToken,
+		UserType:     oauthAccount.UserType, // Evaluates to 'complete'
+	}
+
+	if err := app.jsonResponse(w, http.StatusOK, "Google authentication authorized successfully. User session ready.", responsePayload); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling authenticated structural configuration stream packet: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
+
 }

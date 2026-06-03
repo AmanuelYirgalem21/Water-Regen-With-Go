@@ -3,8 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
-	"time"
 	"errors"
+	"time"
 )
 
 type UserOAuthAccountStore struct {
@@ -18,16 +18,17 @@ type UserOAuthAccount struct {
 	ProviderUserId     string    `json:"providerUserId"`
 	LinkedDuringSignup bool      `json:"linkedDuringSignup"`
 	CreatedAt          time.Time `json:"createdAt"`
-	
+
 	// Virtual field populated via JOIN scans during login lookups
-	UserStatus         string    `json:"userStatus,omitempty"` 
+	UserStatus string `json:"userStatus,omitempty"`
+	UserType   string `json:"userType,omitempty"`
 }
 
 // GetOAuthAccountByProviderDetails searches for a matching social registration record.
 // It explicitly performs an INNER JOIN on the users table to fetch the 'status' in a single query.
 func (s *UserOAuthAccountStore) GetOAuthAccountByProviderDetails(ctx context.Context, provider string, providerUserId string) (*UserOAuthAccount, error) {
 	query := `
-		SELECT uoa.id, uoa.user_id, uoa.provider, uoa.provider_user_id, uoa.linked_during_signup, uoa.created_at, u.status
+		SELECT uoa.id, uoa.user_id, uoa.provider, uoa.provider_user_id, uoa.linked_during_signup, uoa.created_at, u.status, u.user_type
 		FROM user_oauth_accounts uoa
 		INNER JOIN users u ON uoa.user_id = u.id
 		WHERE uoa.provider = $1 AND uoa.provider_user_id = $2;
@@ -45,6 +46,7 @@ func (s *UserOAuthAccountStore) GetOAuthAccountByProviderDetails(ctx context.Con
 		&account.LinkedDuringSignup,
 		&account.CreatedAt,
 		&account.UserStatus, // Scanned directly from the users table join
+		&account.UserType,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -56,25 +58,7 @@ func (s *UserOAuthAccountStore) GetOAuthAccountByProviderDetails(ctx context.Con
 	return &account, nil
 }
 
-// CreateOAuthBaseUser provisions a fresh user profile in the system with an initial 'pending' state.
-func (s *UserOAuthAccountStore) CreateOAuthBaseUser(ctx context.Context, user *User) error {
-	query := `
-		INSERT INTO users (status, user_type) 
-		VALUES ('pending', 'normal_user') 
-		RETURNING id, status, user_type, created_at, updated_at;
-	`
 
-	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
-	defer cancel()
-
-	return s.db.QueryRowContext(ctx, query).Scan(
-		&user.Id,
-		&user.Status,
-		&user.UserType,
-		&user.CreatedAt,
-		&user.UpdatedAt,
-	)
-}
 
 // CreateOAuthMapping permanently records the link tracking matrix parameters for the social login.
 func (s *UserOAuthAccountStore) CreateOAuthMapping(ctx context.Context, account *UserOAuthAccount) error {
@@ -87,10 +71,42 @@ func (s *UserOAuthAccountStore) CreateOAuthMapping(ctx context.Context, account 
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 	defer cancel()
 
-	return s.db.QueryRowContext(ctx, query, 
-		account.UserId, 
-		account.Provider, 
-		account.ProviderUserId, 
+	return s.db.QueryRowContext(ctx, query,
+		account.UserId,
+		account.Provider,
+		account.ProviderUserId,
 		account.LinkedDuringSignup,
 	).Scan(&account.Id, &account.CreatedAt)
+}
+
+
+func (s *UserOAuthAccountStore) RegisterNewOAuthUser(ctx context.Context, user *User, mapping *UserOAuthAccount) error {
+    // Utilize your existing helper function to automatically handle Begin, Rollback, and Commit
+    return withTx(s.db, ctx, func(tx *sql.Tx) error {
+        
+        // 1. Create the base user profile inside the users table using the transaction context
+        userQuery := `
+            INSERT INTO users (status, created_at) 
+            VALUES ($1, now()) RETURNING id;`
+        
+        err := tx.QueryRowContext(ctx, userQuery, user.Status).Scan(&user.Id)
+        if err != nil {
+            return err // withTx catches this and rolls back automatically!
+        }
+
+        // 2. Link the generated User ID to our social mapping structure
+        mapping.UserId = user.Id
+
+        // 3. Insert the tracking mapping coordinates inside the user_oauth_accounts table
+        mappingQuery := `
+            INSERT INTO user_oauth_accounts (user_id, provider, provider_user_id, linked_during_signup, created_at)
+            VALUES ($1, $2, $3, $4, now());`
+
+        _, err = tx.ExecContext(ctx, mappingQuery, mapping.UserId, mapping.Provider, mapping.ProviderUserId, mapping.LinkedDuringSignup)
+        if err != nil {
+            return err // withTx catches this and rolls back automatically!
+        }
+
+        return nil // Everything passed! withTx will now commit safely
+    })
 }

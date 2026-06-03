@@ -1,4 +1,11 @@
-POST http://localhost:8080/v1/auth/send-code
+POST http://localhost:8080/v1/auth/send-code/register
+Content-Type: application/json
+
+{
+    "phoneNumber": "+251919546470"
+}
+### For password reset
+POST http://localhost:8080/v1/auth/send-code/localhost:8080/v1/auth/reset
 Content-Type: application/json
 
 {

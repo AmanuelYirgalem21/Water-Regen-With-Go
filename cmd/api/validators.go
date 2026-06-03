@@ -48,7 +48,7 @@ func validateCustomUsername(fl validator.FieldLevel) bool {
 	return usernameAlphanumericRegex.MatchString(username)
 }
 
-// validateCustomPassword checks that the password utilizes characters from 
+// validateCustomPassword checks that the password utilizes characters from
 // at least two distinct character type pools: letters, digits, or specialized symbols.
 func validateCustomPassword(fl validator.FieldLevel) bool {
 	password := fl.Field().String()

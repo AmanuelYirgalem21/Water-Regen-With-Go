@@ -28,6 +28,7 @@ type Storage struct {
 		GetByUsername(context.Context, string) (*User, error)
 		GetById(context.Context, int64) (*User, error)
 		ResetPassword(context.Context, int64, string) error
+		CreateOAuthBaseUser(context.Context, *User) error
 	}
 	RefreshTokens interface {
 		CreateRefreshToken(context.Context, *RefreshToken) error
@@ -40,18 +41,18 @@ type Storage struct {
 	}
 	OAuth interface {
 		GetOAuthAccountByProviderDetails(context.Context, string, string) (*UserOAuthAccount, error)
-		CreateOAuthBaseUser(context.Context, *User) (error)
 		CreateOAuthMapping(context.Context, *UserOAuthAccount) error
+		RegisterNewOAuthUser(ctx context.Context, user *User, mapping *UserOAuthAccount) error
 	}
 }
 
 func NewStorage(db *sql.DB) Storage {
 	return Storage{
-		Auth:  &AuthStore{db},
-		Users: &UserStore{db},
+		Auth:          &AuthStore{db},
+		Users:         &UserStore{db},
 		RefreshTokens: &RefreshTokenStore{db},
-		ResetTokens: &ResetTokenStore{db},
-		OAuth: &UserOAuthAccountStore{db},
+		ResetTokens:   &ResetTokenStore{db},
+		OAuth:         &UserOAuthAccountStore{db},
 	}
 }
 

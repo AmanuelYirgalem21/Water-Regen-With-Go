@@ -9,6 +9,15 @@ import (
 	"strings"
 )
 
+type EnvelopeSuccessResponse struct {
+	Message string `json:"message"`
+	Data    any    `json:"data"`
+}
+
+type EnvelopeErrorResponse struct {
+	Error string `json:"error"`
+}
+
 func writeJSON(w http.ResponseWriter, status int, data any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -23,7 +32,11 @@ func readJSON(w http.ResponseWriter, r *http.Request, data any) error {
 		if strings.TrimSpace(strings.ToLower(mediaType)) != "application/json" {
 			return fmt.Errorf("Content-Type header is not application/json")
 		}
+	} else {
+		return fmt.Errorf("Content-Type header is missing")
 	}
+
+	// 2. Limit the size of the request body to prevent abuse (e.g., DoS attacks)
 
 	maxBytes := 1_048_576 // Exactly 1MB
 	r.Body = http.MaxBytesReader(w, r.Body, int64(maxBytes))
@@ -44,16 +57,9 @@ func readJSON(w http.ResponseWriter, r *http.Request, data any) error {
 }
 
 func writeJSONError(w http.ResponseWriter, status int, message string) error {
-	type envelope struct {
-		Error string `json:"error"`
-	}
-	return writeJSON(w, status, &envelope{Error: message})
+	return writeJSON(w, status, &EnvelopeErrorResponse{Error: message})
 }
 
 func (app *application) jsonResponse(w http.ResponseWriter, status int, message string, data any) error {
-	type envelope struct {
-		Message string `json:"message"`
-		Data    any    `json:"data"`
-	}
-	return writeJSON(w, status, &envelope{Message: message, Data: data})
+	return writeJSON(w, status, &EnvelopeSuccessResponse{Message: message, Data: data})
 }

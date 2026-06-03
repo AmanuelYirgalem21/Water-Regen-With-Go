@@ -26,22 +26,22 @@ type application struct {
 }
 
 type config struct {
-	addr    string
-	db      dbConfig
-	env     string
-	version string
-	apiURL  string
-	auth    authConfig
-	sms     smsConfig
+	addr       string
+	db         dbConfig
+	env        string
+	version    string
+	apiURL     string
+	auth       authConfig
+	sms        smsConfig
 	resetToken resetTokenConfig
 	oauth      oauthConfig
 }
 
 type oauthConfig struct {
-	apple		appleoauthConfig
-	google		googleoauthConfig
-	netflix		netflixoauthConfig
-}	
+	apple   appleoauthConfig
+	google  googleoauthConfig
+	netflix netflixoauthConfig
+}
 
 type googleoauthConfig struct {
 	clientID     string
@@ -50,11 +50,11 @@ type googleoauthConfig struct {
 }
 
 type appleoauthConfig struct {
-	clientID     string
-	keyID        string
-	teamID       string
-	privateKey   string
-	redirectURL  string
+	clientID    string
+	keyID       string
+	teamID      string
+	privateKey  string
+	redirectURL string
 }
 
 type netflixoauthConfig struct {
@@ -80,7 +80,7 @@ type authConfig struct {
 
 type refreshTokenConfig struct {
 	extendBy time.Duration
-	exp time.Duration
+	exp      time.Duration
 }
 
 type jwtTokenConfig struct {

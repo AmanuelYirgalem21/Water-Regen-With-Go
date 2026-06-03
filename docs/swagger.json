@@ -15,7 +15,650 @@
         }
     },
     "basePath": "/v1",
-    "paths": {},
+    "paths": {
+        "/v1/auth/complete-profile": {
+            "post": {
+                "description": "Finalizes onboarding for a pending user by saving their unique username and hashed password, then issues an Access Token and raw Refresh Token.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Complete user profile setup",
+                "parameters": [
+                    {
+                        "description": "Profile completion payload",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.CompleteProfileRequestPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Account registration finalized successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/cmd_api.CompleteProfileResponseData"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed payload, validation errors, or username already taken",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid account reference or registration is already complete",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal hashing, data mapping, or storage tracking failure",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/google/callback": {
+            "get": {
+                "description": "Receives the short-lived authorization code from Google, exchanges it for identity tokens, evaluates the registration state matrix, auto-creates pending users, and issues JWT sessions or forces profile redirection loops.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Handle Google OAuth Callback Verification",
+                "responses": {
+                    "200": {
+                        "description": "Login successful. JWT issued.",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                        }
+                    },
+                    "302": {
+                        "description": "Redirects browser to /signup-complete if account is pending or brand new"
+                    },
+                    "400": {
+                        "description": "Missing authorization parameter parameters",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error or identity exchange mutation fault",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/google/login": {
+            "get": {
+                "description": "Generates a secure, short-lived cryptographic state parameter to protect against CSRF, constructs the Google authorization URL using nested config properties, and issues a 302 redirect.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Initiate Google OAuth Handshake Redirection",
+                "responses": {
+                    "302": {
+                        "description": "Redirects browser to accounts.google.com"
+                    },
+                    "500": {
+                        "description": "State generation failure",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/login": {
+            "post": {
+                "description": "Validates account credentials against stored values and generates an authorized cryptographic session pair.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "User session Authentication via Username and Password",
+                "parameters": [
+                    {
+                        "description": "User credentials login payload",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.LoginRequestPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "User authenticated successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/cmd_api.LoginResponseData"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed payload data or validation failure",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid username or password combinations",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal cryptographic execution or storage query failure",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/refresh-token": {
+            "post": {
+                "description": "Validates an active plaintext refresh token, extends its database expiration lifespan by EXTEND_REFRESH_TOKEN_BY, and issues a new valid Access Token.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Rotate session credentials via Refresh Token",
+                "parameters": [
+                    {
+                        "description": "Session renewal payload",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.RefreshTokenRequestPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Session renewed and tokens issued cleanly",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/cmd_api.RefreshTokenResponseData"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed payload request or validation failure",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Refresh token is invalid, revoked, or expired",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal token generation or database operation failure",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/reset-password": {
+            "post": {
+                "description": "Updates a user's password securely by checking a short-lived password reset token. Enforces security requirements, including verifying that the new password does not match the existing username handle, and invalidates the token immediately upon completion.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Reset user password using verification token",
+                "parameters": [
+                    {
+                        "description": "Password reset payload including secure token string and new password string",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.ResetPasswordRequestPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Password reset successfully. Please log in.",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed payload data, validation constraints failure, or password matches username",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "The reset token is invalid, has expired, or is unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error, database mutation fault, or cryptographic processing failure",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/send-code/{codeType}": {
+            "post": {
+                "description": "Parses incoming requests, validates parameters, and dispatches verification payloads",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Transmit verification token codes out to target endpoints",
+                "parameters": [
+                    {
+                        "enum": [
+                            "register",
+                            "reset"
+                        ],
+                        "type": "string",
+                        "description": "The context pathway tracking state intent",
+                        "name": "codeType",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Inbound data parameters holding contact strings",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.SendCodeRequestPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Verification code sent successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/cmd_api.SendCodeResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed request payload, invalid route paths, or structural validation constraints violation",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Rate limit threshold reached (60-second operational cooldown window is active)",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal network, database runtime, or external transmission pipeline exception",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/verify-code/{codeType}": {
+            "post": {
+                "description": "Validates the inbound 6-digit cryptographic text PIN against localized storage hashes. If context matches 'register' and the visitor identity profiles do not exist, a baseline row is provisioned in a pending state. If context matches 'reset', the user status matrix is checked, and a unique, one-time alphanumeric password recovery token is initialized and returned.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Verify SMS code context and state transition vectors",
+                "parameters": [
+                    {
+                        "enum": [
+                            "register",
+                            "reset"
+                        ],
+                        "type": "string",
+                        "description": "The verification workflow execution scope context",
+                        "name": "codeType",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Verification token signature payload matching the customer's identity",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.VerifyCodeRequestPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Verification matched successfully. Data object yields 'resetToken' ONLY on reset context execution, and null/omitted string structures on registration branches",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/cmd_api.VerifyCodeResponseData"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Inbound request payload malformed or failed parameters structural criteria schema constraints",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "The verification code provided is invalid, has passed its expiration lifespan, or access was denied by identity matrix constraints",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected state store database faults, context tracking timeouts, or internal token generation library dropouts",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "cmd_api.CompleteProfileRequestPayload": {
+            "type": "object",
+            "required": [
+                "id",
+                "password",
+                "userName"
+            ],
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "password": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "minLength": 8
+                },
+                "userName": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "minLength": 5
+                }
+            }
+        },
+        "cmd_api.CompleteProfileResponseData": {
+            "type": "object",
+            "properties": {
+                "accessToken": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "refreshToken": {
+                    "type": "string"
+                },
+                "userStatus": {
+                    "description": "Will be 'complete'",
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.EnvelopeErrorResponse": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.EnvelopeSuccessResponse": {
+            "type": "object",
+            "properties": {
+                "data": {},
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.LoginRequestPayload": {
+            "type": "object",
+            "required": [
+                "password",
+                "userName"
+            ],
+            "properties": {
+                "password": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "minLength": 8
+                },
+                "userName": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "minLength": 5
+                }
+            }
+        },
+        "cmd_api.LoginResponseData": {
+            "type": "object",
+            "properties": {
+                "accessToken": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "refreshToken": {
+                    "type": "string"
+                },
+                "userType": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.RefreshTokenRequestPayload": {
+            "type": "object",
+            "required": [
+                "refreshToken"
+            ],
+            "properties": {
+                "refreshToken": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.RefreshTokenResponseData": {
+            "type": "object",
+            "properties": {
+                "accessToken": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "refreshToken": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.ResetPasswordRequestPayload": {
+            "type": "object",
+            "required": [
+                "password",
+                "resetToken"
+            ],
+            "properties": {
+                "password": {
+                    "type": "string",
+                    "maxLength": 72,
+                    "minLength": 8
+                },
+                "resetToken": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.SendCodeRequestPayload": {
+            "type": "object",
+            "required": [
+                "phoneNumber"
+            ],
+            "properties": {
+                "phoneNumber": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.SendCodeResponse": {
+            "type": "object",
+            "properties": {
+                "expiresAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.VerifyCodeRequestPayload": {
+            "type": "object",
+            "required": [
+                "code",
+                "phoneNumber"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "phoneNumber": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.VerifyCodeResponseData": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "resetToken": {
+                    "description": "Added: Omitempty ensures it is hidden during normal registration",
+                    "type": "string"
+                },
+                "userName": {
+                    "type": "string"
+                },
+                "userStatus": {
+                    "type": "string"
+                }
+            }
+        }
+    },
     "securityDefinitions": {
         "ApiKeyAuth": {
             "type": "apiKey",

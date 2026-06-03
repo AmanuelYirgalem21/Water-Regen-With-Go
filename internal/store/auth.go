@@ -20,10 +20,9 @@ type VerificationCode struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
-
 func (s *AuthStore) CreateVerificationCode(ctx context.Context, code *VerificationCode) error {
-    // FIX: Updated ON CONFLICT target to evaluate both columns (phone_number, code_type)
-    query := `
+	// FIX: Updated ON CONFLICT target to evaluate both columns (phone_number, code_type)
+	query := `
         INSERT INTO verification_codes (phone_number, code, code_type, expires_at)
         VALUES ($1, $2, $3, $4)
         ON CONFLICT (phone_number, code_type) 
@@ -34,25 +33,24 @@ func (s *AuthStore) CreateVerificationCode(ctx context.Context, code *Verificati
         RETURNING id, created_at, updated_at;
     `
 
-    ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
-    defer cancel()
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
 
-    err := s.db.QueryRowContext(
-        ctx,
-        query,
-        code.PhoneNumber,
-        code.Code,
-        code.CodeType,
-        code.ExpiresAt,
-    ).Scan(&code.Id, &code.CreatedAt, &code.UpdatedAt)
+	err := s.db.QueryRowContext(
+		ctx,
+		query,
+		code.PhoneNumber,
+		code.Code,
+		code.CodeType,
+		code.ExpiresAt,
+	).Scan(&code.Id, &code.CreatedAt, &code.UpdatedAt)
 
-    if err != nil {
-        return err
-    }
+	if err != nil {
+		return err
+	}
 
-    return nil
+	return nil
 }
-
 
 func (s *AuthStore) GetVerificationCodeByPhoneAndType(ctx context.Context, phoneNumber string, codeType string) (*VerificationCode, error) {
 	// Updated query to filter on both phone_number and code_type
@@ -66,7 +64,7 @@ func (s *AuthStore) GetVerificationCodeByPhoneAndType(ctx context.Context, phone
 	defer cancel()
 
 	var vc VerificationCode
-	
+
 	// Scan the updated row data (make sure your VerificationCode struct has a CodeType field!)
 	err := s.db.QueryRowContext(ctx, query, phoneNumber, codeType).Scan(
 		&vc.Id,
