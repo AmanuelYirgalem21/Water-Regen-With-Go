@@ -63,3 +63,5 @@ func writeJSONError(w http.ResponseWriter, status int, message string) error {
 func (app *application) jsonResponse(w http.ResponseWriter, status int, message string, data any) error {
 	return writeJSON(w, status, &EnvelopeSuccessResponse{Message: message, Data: data})
 }
+
+

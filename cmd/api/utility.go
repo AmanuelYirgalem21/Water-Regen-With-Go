@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"math/big"
+	"net/http"
 
+	"github.com/waterregen/backend/internal/store"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -77,4 +79,13 @@ func HashPassword(plaintextPassword string) (string, error) {
 func MatchesPassword(plaintextPassword, hashedEntry string) bool {
 	err := bcrypt.CompareHashAndPassword([]byte(hashedEntry), []byte(plaintextPassword))
 	return err == nil
+}
+
+
+func (app *application) getUserFromContext(r *http.Request) *store.User {
+	user, ok := r.Context().Value(userCtxKey).(*store.User)
+	if !ok {
+		return nil
+	}
+	return user
 }

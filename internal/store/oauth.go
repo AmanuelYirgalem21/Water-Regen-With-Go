@@ -11,22 +11,25 @@ type UserOAuthAccountStore struct {
 	db *sql.DB
 }
 
-type UserOAuthAccount struct {
-	Id                 int64     `json:"id"`
-	UserId             int64     `json:"userId"`
-	Provider           string    `json:"provider"`
-	ProviderUserId     string    `json:"providerUserId"`
-	LinkedDuringSignup bool      `json:"linkedDuringSignup"`
-	CreatedAt          time.Time `json:"createdAt"`
 
-	// Virtual field populated via JOIN scans during login lookups
-	UserStatus string `json:"userStatus,omitempty"`
-	UserType   string `json:"userType,omitempty"`
+type UserOAuthAccount struct {
+    Id                 int64     `json:"id"`
+    UserId             int64     `json:"userId"`
+    Provider           string    `json:"provider"`
+    ProviderUserId     string    `json:"providerUserId"`
+    LinkedDuringSignup bool      `json:"linkedDuringSignup"`
+    CreatedAt          time.Time `json:"createdAt"`
+}
+
+type AuthenticatedOAuthAccount struct {
+    UserOAuthAccount            // Embeds all base OAuth fields cleanly
+    UserStatus       string `json:"userStatus"`
+    UserType         string `json:"userType"`
 }
 
 // GetOAuthAccountByProviderDetails searches for a matching social registration record.
 // It explicitly performs an INNER JOIN on the users table to fetch the 'status' in a single query.
-func (s *UserOAuthAccountStore) GetOAuthAccountByProviderDetails(ctx context.Context, provider string, providerUserId string) (*UserOAuthAccount, error) {
+func (s *UserOAuthAccountStore) GetOAuthAccountByProviderDetails(ctx context.Context, provider string, providerUserId string) (*AuthenticatedOAuthAccount, error) {
 	query := `
 		SELECT uoa.id, uoa.user_id, uoa.provider, uoa.provider_user_id, uoa.linked_during_signup, uoa.created_at, u.status, u.user_type
 		FROM user_oauth_accounts uoa
@@ -37,7 +40,7 @@ func (s *UserOAuthAccountStore) GetOAuthAccountByProviderDetails(ctx context.Con
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
 	defer cancel()
 
-	var account UserOAuthAccount
+	var account AuthenticatedOAuthAccount
 	err := s.db.QueryRowContext(ctx, query, provider, providerUserId).Scan(
 		&account.Id,
 		&account.UserId,

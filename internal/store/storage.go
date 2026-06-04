@@ -40,7 +40,7 @@ type Storage struct {
 		DeletePasswordResetTokenByUserId(context.Context, int64) error
 	}
 	OAuth interface {
-		GetOAuthAccountByProviderDetails(context.Context, string, string) (*UserOAuthAccount, error)
+		GetOAuthAccountByProviderDetails(context.Context, string, string) (*AuthenticatedOAuthAccount, error)
 		CreateOAuthMapping(context.Context, *UserOAuthAccount) error
 		RegisterNewOAuthUser(ctx context.Context, user *User, mapping *UserOAuthAccount) error
 	}
