@@ -85,3 +85,39 @@ func (app *application) AuthTokenMiddleware(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
+
+
+// RequireRole guards an endpoint by matching the authenticated context user against a white-list of allowed roles
+func (app *application) RequireRole(allowedRoles ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// 1. Pull the user safely out of the context memory using your helper
+			user := app.getUserFromContext(r)
+			if user == nil {
+				logErr := fmt.Errorf("rbac security boundary perimeter breach: role check triggered on context void of user data")
+				app.unauthorizedErrorResponse(w, r, logErr, "Authentication required")
+				return
+			}
+
+			// 2. Check if the user's role exists within the allowed roles array matrix
+			hasAccess := false
+			for _, role := range allowedRoles {
+				if user.UserType == role { // Maps to your users table schema column 'user_type'
+					hasAccess = true
+					break
+				}
+			}
+
+			// 3. Reject access immediately if the user's type doesn't match
+			if !hasAccess {
+				logErr := fmt.Errorf("rbac authorization denied: user ID %d holding role '%s' attempted to access endpoint requiring one of %v", user.Id, user.UserType, allowedRoles)
+				// Use 403 Forbidden to clearly signal that we know who they are, but they are not permitted
+				app.forbiddenResponse(w, r, logErr)
+				return
+			}
+
+			// 4. Authorized! Continue downstream
+			next.ServeHTTP(w, r)
+		})
+	}
+}
