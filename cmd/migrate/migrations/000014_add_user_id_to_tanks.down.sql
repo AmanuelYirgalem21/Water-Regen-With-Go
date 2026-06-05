@@ -1,0 +1,7 @@
+BEGIN;
+
+DROP INDEX IF EXISTS idx_tanks_user_id;
+
+ALTER TABLE tanks DROP COLUMN IF EXISTS user_id;
+
+COMMIT;

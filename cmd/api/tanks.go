@@ -9,166 +9,419 @@ import (
 
 )
 
-type CreateTankRequestPayload struct {
-    TankName                string   `json:"tankName" validate:"required,max=100"`
-    Strain                  string   `json:"strain" validate:"required,oneof=sis-1 sis-2 sis-3 sis-4"`
-    AvgBodyWeightAtStocking float64  `json:"avgBodyWeightAtStocking" validate:"required,gt=0"`
-    NumberStocked           int32    `json:"numberStocked" validate:"required,gte=0"`
-    WaterTemperature        *float64 `json:"waterTemperature,omitempty" validate:"omitempty"`
-    Salinity                *float64 `json:"salinity,omitempty" validate:"omitempty,gte=0"`
-    DissolvedOxygen         *float64 `json:"dissolvedOxygen,omitempty" validate:"omitempty"`
-    PH                      *float64 `json:"ph,omitempty" validate:"omitempty"`
-    NH4Ammonia              *float64 `json:"nh4Ammonia,omitempty" validate:"omitempty"`
-    NO2Nitrite              *float64 `json:"no2Nitrite,omitempty" validate:"omitempty"`
-    Alkalinity              *float64 `json:"alkalinity,omitempty" validate:"omitempty"`
+
+// CreateTankRequest represents the incoming JSON schema context
+type CreateTankRequest struct {
+	TankName                     		string             `json:"tankName" validate:"required,max=100"`
+	Strain                       		store.ShrimpStrain `json:"strain" validate:"required,oneof=sis-1 sis-2 sis-3 sis-4"`
+	AvgBodyWeightAtStockingGrams 		float64            `json:"avgBodyWeightAtStockingGrams" validate:"required,gt=0"`
+	NumberStockedPcs             		int32              `json:"numberStockedPcs" validate:"required,gte=0"`
+	SalinityPercentage           		*float64           `json:"salinityPercentage,omitempty" validate:"omitempty,gte=0,lte=100"`
+
+	// Optional initial metrics nested payload configuration
+	InitialHusbandryData        		*InitialHusbandryDataRequest `json:"initialMetrics,omitempty" validate:"omitempty"`
 }
 
+type InitialHusbandryDataRequest struct {
+	WaterTemperatureCelsius 			*float64 `json:"waterTemperatureCelsius,omitempty" validate:"omitempty"`
+	DissolvedOxygenMgPerL   			*float64 `json:"dissolvedOxygenMgPerL,omitempty" validate:"omitempty,gte=0"`
+	PhValue                 			*float64 `json:"phValue,omitempty" validate:"omitempty"`
+	Nh4AmmoniaMgPerL        			*float64 `json:"nh4AmmoniaMgPerL,omitempty" validate:"omitempty,gte=0"`
+	No2NitriteMgPerL        			*float64 `json:"no2NitriteMgPerL,omitempty" validate:"omitempty,gte=0"`
+	AlkalinityMgPerL        			*float64 `json:"alkalinityMgPerL,omitempty" validate:"omitempty,gte=0"`
+}
+
+// CreateTankResponse outlines what is returned to the frontend mobile client
 type CreateTankResponse struct {
-    Id        int64     `json:"id"`
-    CreatedAt time.Time `json:"createdAt"`
+	Tank           store.Tank                     `json:"tank"`
+	InitialMetrics *store.TankInitialHusbandryData `json:"initialMetrics,omitempty"`
 }
 
-type TankResponse struct {
-    Id                         int64        `json:"id"`
-    TankName                   string       `json:"tankName"`
-    Strain                     string       `json:"strain"`
-    AvgBodyWeightAtStocking    float64      `json:"avgBodyWeightAtStocking"`
-    NumberStocked              int32        `json:"numberStocked"`
-    WaterTemperature           *float64     `json:"waterTemperature,omitempty"`
-    Salinity                   *float64     `json:"salinity,omitempty"`
-    DissolvedOxygen            *float64     `json:"dissolvedOxygen,omitempty"`
-    PH                         *float64     `json:"ph,omitempty"`
-    NH4Ammonia                 *float64     `json:"nh4Ammonia,omitempty"`
-    NO2Nitrite                 *float64     `json:"no2Nitrite,omitempty"`
-    Alkalinity                 *float64     `json:"alkalinity,omitempty"`
-    CreatedAt                  time.Time    `json:"createdAt"`
-}
-
-// CreateTankHandler Initializes a new aqua culture containment profile in the storage matrix
+// createTankHandler Instantiates a fresh tank tracking asset entry
 //
-//  @Summary        Register and configure a new shrimp tank
-//  @Description    Validates incoming metrics configurations and provisions an authenticated asset tracking boundary
-//  @Tags           Tanks
-//  @Accept         json
-//  @Produce        json
-//  @Param          Authorization   header      string                                          true    "Bearer {token}"
-//  @Param          payload         body        CreateTankRequestPayload                        true    "Inbound structural dataset matching asset configuration matrices"
-//  @Success        201             {object}    EnvelopeSuccessResponse{data=CreateTankResponse} "Tank record initialized successfully"
-//  @Failure        400             {object}    EnvelopeErrorResponse                           "Malformed request payload structural schema validation constraints violation"
-//  @Failure        401             {object}    EnvelopeErrorResponse                           "Missing, invalid, or expired cryptographic authentication session token parameters"
-//  @Failure        403             {object}    EnvelopeErrorResponse                           "Unauthorized role tier interaction: restricted to target permissions matrix"
-//  @Failure        500             {object}    EnvelopeErrorResponse                           "Internal database query pipeline failure or runtime exception encountered"
-//  @Router         /v1/tanks [post]
+//	@Summary		Provision a new shrimp farming tank
+//	@Description	Registers a physical pond tracking asset bounded to the authenticated operator's account context, optionally initializing historical baseline logs for startup husbandry metrics inside a single transaction.
+//	@Tags			Tanks
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		CreateTankRequest									true	"JSON lifecycle body parameters for initializing structural layout data elements"
+//	@Success		201		{object}	EnvelopeSuccessResponse{data=CreateTankResponse}	"Tank tracking asset and conditional log metrics provisioned successfully"
+//	@Failure		400		{object}	EnvelopeErrorResponse								"Malformed inbound payload, structural value schema evaluation constraints, or pointer mapping breach"
+//	@Failure		401		{object}	EnvelopeErrorResponse								"Missing, invalid, or expired session signature authorization headers"
+//	@Failure		500		{object}	EnvelopeErrorResponse								"Internal runtime exceptions, storage query pipeline timeouts, or transaction execution failure"
+//	@Router			/v1/tanks [post]
 func (app *application) createTankHandler(w http.ResponseWriter, r *http.Request) {
-    // 1. Recover the pre-verified context tracking identity profile
-    user := app.getUserFromContext(r)
+	 user := app.getUserFromContext(r)
 
-    var payload CreateTankRequestPayload
+	var payload CreateTankRequest
+	if err := readJSON(w, r, &payload); err != nil {
+		wrappedErr := fmt.Errorf("failed parsing/reading inbound request JSON payload: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
 
-    // 2. Decode the incoming JSON transport stream payload
-    if err := readJSON(w, r, &payload); err != nil {
-        wrappedErr := fmt.Errorf("failed parsing/reading inbound tank configuration JSON payload: %w", err)
-        app.badRequestResponse(w, r, wrappedErr)
-        return
+	if err := Validate.Struct(payload); err != nil {
+		wrappedErr := fmt.Errorf("inbound payload failed structural schema validation constraints: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	// 1. Initialize the new aggregated store composition wrapper model
+	var tankCreation store.TankAtCreation
+
+	// 2. Map payload properties onto the embedded store.Tank base sub-struct fields
+	tankCreation.Tank.TankName = payload.TankName
+	tankCreation.Tank.Strain = payload.Strain
+	tankCreation.Tank.AvgBodyWeightAtStockingGrams = payload.AvgBodyWeightAtStockingGrams
+	tankCreation.Tank.NumberStockedPcs = payload.NumberStockedPcs
+	tankCreation.Tank.SalinityPercentage = payload.SalinityPercentage
+	tankCreation.Tank.UserId = user.Id // Link the tank to the creator's user ID for ownership tracking
+
+	// 3. Conditionally initialize the nested metrics if present in request payload
+    if payload.InitialHusbandryData != nil {
+        tankCreation.TankInitialHusbandryData = &store.TankInitialHusbandryData{
+            ObservationTimestamp:    time.Now(), // Captures the exact creation timeline marker
+            WaterTemperatureCelsius: payload.InitialHusbandryData.WaterTemperatureCelsius,
+            DissolvedOxygenMgPerL:   payload.InitialHusbandryData.DissolvedOxygenMgPerL,
+            PhValue:                 payload.InitialHusbandryData.PhValue,
+            Nh4AmmoniaMgPerL:        payload.InitialHusbandryData.Nh4AmmoniaMgPerL,
+            No2NitriteMgPerL:        payload.InitialHusbandryData.No2NitriteMgPerL,
+            AlkalinityMgPerL:        payload.InitialHusbandryData.AlkalinityMgPerL,
+        }
     }
 
-    // 3. Execute strict reflection evaluation against formatting constraints rules
-    if err := Validate.Struct(payload); err != nil {
-        wrappedErr := fmt.Errorf("inbound configuration payload failed structural schema validation rules: %w", err)
-        app.badRequestResponse(w, r, wrappedErr)
-        return
-    }
+	// 4. Pass the newly composed structural fields down into the transactional database layer method
+	if err := app.store.Tanks.CreateWithInitialHusbandryData(r.Context(), &tankCreation); err != nil {
+		wrappedErr := fmt.Errorf("failed to create tank with initial husbandry data: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
 
-    // 4. Map parameters to domain database inputs wrapper maps
-    // (We pass pointers directly into your query writer model layer)
-    tank := &store.Tank{
-        TankName:                payload.TankName,
-        Strain:                  store.ShrimpStrain(payload.Strain),
-        AvgBodyWeightAtStocking: payload.AvgBodyWeightAtStocking,
-        NumberStocked:           payload.NumberStocked,
-        WaterTemperature:        payload.WaterTemperature,
-        Salinity:                payload.Salinity,
-        DissolvedOxygen:         payload.DissolvedOxygen,
-        PH:                      payload.PH,
-        NH4Ammonia:              payload.NH4Ammonia,
-        NO2Nitrite:              payload.NO2Nitrite,
-        Alkalinity:              payload.Alkalinity,
-    }
+	// 5. Construct the output data response matching the structural schema contract
+	responsePayload := CreateTankResponse{
+		Tank:           tankCreation.Tank,                     // Extracts only the core tank fields
+		InitialMetrics: tankCreation.TankInitialHusbandryData, // Extracts the metrics object separately
+	}
 
-    // 5. Fire your persistence model query routines (Passing the context trace safely down)
-    if err := app.store.Tanks.CreateTank(r.Context(), tank); err != nil {
-        wrappedErr := fmt.Errorf("failed executing database transaction insert pipeline for tank allocation: %w", err)
-        app.internalServerError(w, r, wrappedErr)
-        return
-    }
-
-    app.logger.Infow("new aquaculture containment perimeter established successfully", "tank_id", tank.Id, "creator_id", user.Id)
-
-    responseData := CreateTankResponse{
-        Id:        tank.Id,
-        CreatedAt: tank.CreatedAt,
-    }
-
-    // 6. Return response packet out using the compliant JSON wrapper format (HTTP 201 Created)
-    if err := app.jsonResponse(w, http.StatusCreated, "Tank profile provisioned and recorded successfully.", responseData); err != nil {
-        wrappedErr := fmt.Errorf("failed marshalling configuration confirmation footprint stream back to client: %w", err)
-        app.internalServerError(w, r, wrappedErr)
-    }
+	// 6. Return response back using HTTP 201 Status Created
+	if err := app.jsonResponse(w, http.StatusCreated, "Tank created successfully", responsePayload); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling successful outbox transaction packet to client: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
 }
 
 
-// ListTanksHandler Retrieves all registered aqua culture containment perimeters
-//
-//  @Summary        List all tanks
-//  @Description    Fetches the comprehensive collection of active asset configurations from the storage matrix
-//  @Tags           Tanks
-//  @Accept         json
-//  @Produce        json
-//  @Param          Authorization   header      string                                  true    "Bearer {token}"
-//  @Success        200             {object}    EnvelopeSuccessResponse{data=[]TankResponse} "Collection of tank assets retrieved successfully"
-//  @Failure        401             {object}    EnvelopeErrorResponse                   "Missing, invalid, or expired cryptographic authentication session token parameters"
-//  @Failure        403             {object}    EnvelopeErrorResponse                   "Unauthorized role tier interaction: restricted to target permissions matrix"
-//  @Failure        500             {object}    EnvelopeErrorResponse                   "Internal database query pipeline failure or runtime exception encountered"
-//  @Router         /v1/tanks [get]
-func (app *application) listTanksHandler(w http.ResponseWriter, r *http.Request) {
-    // 1. Recover the pre-verified context tracking identity profile
-    user := app.getUserFromContext(r)
 
-    // 2. Fetch the records using the database repository method
-    tanks, err := app.store.Tanks.GetAllTanks(r.Context())
-    if err != nil {
-        wrappedErr := fmt.Errorf("failed executing database scan select queries for tanks collection: %w", err)
-        app.internalServerError(w, r, wrappedErr)
-        return
-    }
 
-    // 3. Initialize an empty slice so that if there are zero tanks, the API responds with [] instead of null
-    tanksList := make([]TankResponse, 0, len(tanks))
 
-    // 4. Map the domain database models directly to our lightweight transport responses
-    for _, t := range tanks {
-        tanksList = append(tanksList, TankResponse{
-            Id:                      t.Id,
-            TankName:                t.TankName,
-            Strain:                  string(t.Strain), // Convert our custom type back to plain string
-            AvgBodyWeightAtStocking: t.AvgBodyWeightAtStocking,
-            NumberStocked:           t.NumberStocked,
-            WaterTemperature:        t.WaterTemperature,
-            Salinity:                t.Salinity,
-            DissolvedOxygen:         t.DissolvedOxygen,
-            PH:                      t.PH,
-            NH4Ammonia:              t.NH4Ammonia,
-            NO2Nitrite:              t.NO2Nitrite,
-            Alkalinity:              t.Alkalinity,
-            CreatedAt:               t.CreatedAt,
-        })
-    }
 
-    app.logger.Infow("successfully pulled records stream from data matrix", "count", len(tanksList), "requester_id", user.Id)
 
-    // 5. Send out using your unified JSON response layout
-    if err := app.jsonResponse(w, http.StatusOK, "Tanks collection retrieved successfully.", tanksList); err != nil {
-        wrappedErr := fmt.Errorf("failed marshalling data collections back to client footprint stream: %w", err)
-        app.internalServerError(w, r, wrappedErr)
-    }
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// type CreateTankRequestPayload struct {
+//     TankName                string   `json:"tankName" validate:"required,max=100"`
+//     Strain                  string   `json:"strain" validate:"required,oneof=sis-1 sis-2 sis-3 sis-4"`
+//     AvgBodyWeightAtStocking float64  `json:"avgBodyWeightAtStocking" validate:"required,gt=0"`
+//     NumberStocked           int32    `json:"numberStocked" validate:"required,gte=0"`
+//     WaterTemperature        *float64 `json:"waterTemperature,omitempty" validate:"omitempty"`
+//     Salinity                *float64 `json:"salinity,omitempty" validate:"omitempty,gte=0"`
+//     DissolvedOxygen         *float64 `json:"dissolvedOxygen,omitempty" validate:"omitempty"`
+//     PH                      *float64 `json:"ph,omitempty" validate:"omitempty"`
+//     NH4Ammonia              *float64 `json:"nh4Ammonia,omitempty" validate:"omitempty"`
+//     NO2Nitrite              *float64 `json:"no2Nitrite,omitempty" validate:"omitempty"`
+//     Alkalinity              *float64 `json:"alkalinity,omitempty" validate:"omitempty"`
+// }
+
+// type CreateTankResponse struct {
+//     Id        int64     `json:"id"`
+//     CreatedAt time.Time `json:"createdAt"`
+// }
+
+// type TankResponse struct {
+//     Id                         int64        `json:"id"`
+//     TankName                   string       `json:"tankName"`
+//     Strain                     string       `json:"strain"`
+//     AvgBodyWeightAtStocking    float64      `json:"avgBodyWeightAtStocking"`
+//     NumberStocked              int32        `json:"numberStocked"`
+//     WaterTemperature           *float64     `json:"waterTemperature,omitempty"`
+//     Salinity                   *float64     `json:"salinity,omitempty"`
+//     DissolvedOxygen            *float64     `json:"dissolvedOxygen,omitempty"`
+//     PH                         *float64     `json:"ph,omitempty"`
+//     NH4Ammonia                 *float64     `json:"nh4Ammonia,omitempty"`
+//     NO2Nitrite                 *float64     `json:"no2Nitrite,omitempty"`
+//     Alkalinity                 *float64     `json:"alkalinity,omitempty"`
+//     CreatedAt                  time.Time    `json:"createdAt"`
+// }
+
+// // CreateTankHandler Initializes a new aqua culture containment profile in the storage matrix
+// //
+// //  @Summary        Register and configure a new shrimp tank
+// //  @Description    Validates incoming metrics configurations and provisions an authenticated asset tracking boundary
+// //  @Tags           Tanks
+// //  @Accept         json
+// //  @Produce        json
+// //  @Param          Authorization   header      string                                          true    "Bearer {token}"
+// //  @Param          payload         body        CreateTankRequestPayload                        true    "Inbound structural dataset matching asset configuration matrices"
+// //  @Success        201             {object}    EnvelopeSuccessResponse{data=CreateTankResponse} "Tank record initialized successfully"
+// //  @Failure        400             {object}    EnvelopeErrorResponse                           "Malformed request payload structural schema validation constraints violation"
+// //  @Failure        401             {object}    EnvelopeErrorResponse                           "Missing, invalid, or expired cryptographic authentication session token parameters"
+// //  @Failure        403             {object}    EnvelopeErrorResponse                           "Unauthorized role tier interaction: restricted to target permissions matrix"
+// //  @Failure        500             {object}    EnvelopeErrorResponse                           "Internal database query pipeline failure or runtime exception encountered"
+// //  @Router         /v1/tanks [post]
+// func (app *application) createTankHandler(w http.ResponseWriter, r *http.Request) {
+//     // 1. Recover the pre-verified context tracking identity profile
+//     user := app.getUserFromContext(r)
+
+//     var payload CreateTankRequestPayload
+
+//     // 2. Decode the incoming JSON transport stream payload
+//     if err := readJSON(w, r, &payload); err != nil {
+//         wrappedErr := fmt.Errorf("failed parsing/reading inbound tank configuration JSON payload: %w", err)
+//         app.badRequestResponse(w, r, wrappedErr)
+//         return
+//     }
+
+//     // 3. Execute strict reflection evaluation against formatting constraints rules
+//     if err := Validate.Struct(payload); err != nil {
+//         wrappedErr := fmt.Errorf("inbound configuration payload failed structural schema validation rules: %w", err)
+//         app.badRequestResponse(w, r, wrappedErr)
+//         return
+//     }
+
+//     // 4. Map parameters to domain database inputs wrapper maps
+//     // (We pass pointers directly into your query writer model layer)
+//     tank := &store.Tank{
+//         TankName:                payload.TankName,
+//         Strain:                  store.ShrimpStrain(payload.Strain),
+//         AvgBodyWeightAtStocking: payload.AvgBodyWeightAtStocking,
+//         NumberStocked:           payload.NumberStocked,
+//         WaterTemperature:        payload.WaterTemperature,
+//         Salinity:                payload.Salinity,
+//         DissolvedOxygen:         payload.DissolvedOxygen,
+//         PH:                      payload.PH,
+//         NH4Ammonia:              payload.NH4Ammonia,
+//         NO2Nitrite:              payload.NO2Nitrite,
+//         Alkalinity:              payload.Alkalinity,
+//     }
+
+//     // 5. Fire your persistence model query routines (Passing the context trace safely down)
+//     if err := app.store.Tanks.CreateTank(r.Context(), tank); err != nil {
+//         wrappedErr := fmt.Errorf("failed executing database transaction insert pipeline for tank allocation: %w", err)
+//         app.internalServerError(w, r, wrappedErr)
+//         return
+//     }
+
+//     app.logger.Infow("new aquaculture containment perimeter established successfully", "tank_id", tank.Id, "creator_id", user.Id)
+
+//     responseData := CreateTankResponse{
+//         Id:        tank.Id,
+//         CreatedAt: tank.CreatedAt,
+//     }
+
+//     // 6. Return response packet out using the compliant JSON wrapper format (HTTP 201 Created)
+//     if err := app.jsonResponse(w, http.StatusCreated, "Tank profile provisioned and recorded successfully.", responseData); err != nil {
+//         wrappedErr := fmt.Errorf("failed marshalling configuration confirmation footprint stream back to client: %w", err)
+//         app.internalServerError(w, r, wrappedErr)
+//     }
+// }
+
+
+// // ListTanksHandler Retrieves all registered aqua culture containment perimeters
+// //
+// //  @Summary        List all tanks
+// //  @Description    Fetches the comprehensive collection of active asset configurations from the storage matrix
+// //  @Tags           Tanks
+// //  @Accept         json
+// //  @Produce        json
+// //  @Param          Authorization   header      string                                  true    "Bearer {token}"
+// //  @Success        200             {object}    EnvelopeSuccessResponse{data=[]TankResponse} "Collection of tank assets retrieved successfully"
+// //  @Failure        401             {object}    EnvelopeErrorResponse                   "Missing, invalid, or expired cryptographic authentication session token parameters"
+// //  @Failure        403             {object}    EnvelopeErrorResponse                   "Unauthorized role tier interaction: restricted to target permissions matrix"
+// //  @Failure        500             {object}    EnvelopeErrorResponse                   "Internal database query pipeline failure or runtime exception encountered"
+// //  @Router         /v1/tanks [get]
+// func (app *application) listTanksHandler(w http.ResponseWriter, r *http.Request) {
+//     // 1. Recover the pre-verified context tracking identity profile
+//     user := app.getUserFromContext(r)
+
+//     // 2. Fetch the records using the database repository method
+//     tanks, err := app.store.Tanks.GetAllTanks(r.Context())
+//     if err != nil {
+//         wrappedErr := fmt.Errorf("failed executing database scan select queries for tanks collection: %w", err)
+//         app.internalServerError(w, r, wrappedErr)
+//         return
+//     }
+
+//     // 3. Initialize an empty slice so that if there are zero tanks, the API responds with [] instead of null
+//     tanksList := make([]TankResponse, 0, len(tanks))
+
+//     // 4. Map the domain database models directly to our lightweight transport responses
+//     for _, t := range tanks {
+//         tanksList = append(tanksList, TankResponse{
+//             Id:                      t.Id,
+//             TankName:                t.TankName,
+//             Strain:                  string(t.Strain), // Convert our custom type back to plain string
+//             AvgBodyWeightAtStocking: t.AvgBodyWeightAtStocking,
+//             NumberStocked:           t.NumberStocked,
+//             WaterTemperature:        t.WaterTemperature,
+//             Salinity:                t.Salinity,
+//             DissolvedOxygen:         t.DissolvedOxygen,
+//             PH:                      t.PH,
+//             NH4Ammonia:              t.NH4Ammonia,
+//             NO2Nitrite:              t.NO2Nitrite,
+//             Alkalinity:              t.Alkalinity,
+//             CreatedAt:               t.CreatedAt,
+//         })
+//     }
+
+//     app.logger.Infow("successfully pulled records stream from data matrix", "count", len(tanksList), "requester_id", user.Id)
+
+//     // 5. Send out using your unified JSON response layout
+//     if err := app.jsonResponse(w, http.StatusOK, "Tanks collection retrieved successfully.", tanksList); err != nil {
+//         wrappedErr := fmt.Errorf("failed marshalling data collections back to client footprint stream: %w", err)
+//         app.internalServerError(w, r, wrappedErr)
+//     }
+// }
