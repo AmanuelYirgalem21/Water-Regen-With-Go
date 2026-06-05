@@ -44,6 +44,9 @@ type Storage struct {
 		CreateOAuthMapping(context.Context, *UserOAuthAccount) error
 		RegisterNewOAuthUser(ctx context.Context, user *User, mapping *UserOAuthAccount) error
 	}
+	Tanks interface {
+		Insert(context.Context, *Tank) error
+	}
 }
 
 func NewStorage(db *sql.DB) Storage {
@@ -53,6 +56,7 @@ func NewStorage(db *sql.DB) Storage {
 		RefreshTokens: &RefreshTokenStore{db},
 		ResetTokens:   &ResetTokenStore{db},
 		OAuth:         &UserOAuthAccountStore{db},
+		Tanks:         &TankStore{db},
 	}
 }
 
