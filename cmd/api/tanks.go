@@ -4,8 +4,11 @@ import (
 	"time"
 	"net/http"
 	"fmt"
+	"strconv"
+	"errors"
 
 	"github.com/waterregen/backend/internal/store"
+	"github.com/go-chi/chi/v5"
 
 )
 
@@ -112,11 +115,51 @@ func (app *application) createTankHandler(w http.ResponseWriter, r *http.Request
 
 
 
+// deleteTankHandler Purges a specific tank asset tracking entry completely from the system
+//
+//	@Summary		Delete an owned shrimp tank
+//	@Description	Permanently deletes a tank asset and cascades to drop all its nested logging records. Enforces strict tenancy validation checking against the caller's secure context credentials.
+//	@Tags			Tanks
+//	@Accept			json
+//	@Produce		json
+//	@Param			id	path		int72												true	"The database primary key increment sequence assigned to the target tank"
+//	@Success		200	{object}	EnvelopeSuccessResponse{data=string}				"Tank and associated records deleted successfully"
+//	@Failure		400	{object}	EnvelopeErrorResponse								"Invalid URL path parameter conversion format"
+//	@Failure		401	{object}	EnvelopeErrorResponse								"Missing, invalid, or expired session signature authorization credentials"
+//	@Failure		404	{object}	EnvelopeErrorResponse								"Target asset not found or access permission restriction violation"
+//	@Failure		500	{object}	EnvelopeErrorResponse								"Internal backend, resource lock timeout, or storage layer exceptions"
+//	@Router			/v1/tanks/{id} [delete]
+func (app *application) deleteTankHandler(w http.ResponseWriter, r *http.Request) {
+	user := app.getUserFromContext(r)
 
+	// 1. Extract and parse the tank ID from the URL pathway string parameters
+	idParam := chi.URLParam(r, "id")
+	tankId, err := strconv.ParseInt(idParam, 10, 64)
+	if err != nil || tankId < 1 {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid tank ID parameter format"))
+		return
+	}
 
+	// 2. Dispatch deletion downstream into the secure database repository abstraction layer
+	if err := app.store.Tanks.DeleteTank(r.Context(), tankId, user.Id); err != nil {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			// Returning a 404 Not Found prevents malicious actors from brute-forcing tank IDs to check ownership mappings
+			wrappedErr := fmt.Errorf("tank with ID %d not found or the user is not the owner: %w", tankId, err)
+			app.notFoundResponse(w, r, wrappedErr)
+		default:
+			wrappedErr := fmt.Errorf("failed executing tank purge operations transaction chain: %w", err)
+			app.internalServerError(w, r, wrappedErr)
+		}
+		return
+	}
 
-
-
+	// 3. Dispatch a clean confirmation back to the frontend mobile wrapper application layer
+	if err := app.jsonResponse(w, http.StatusOK, "Tank deleted successfully", nil); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling successful outbox confirmation packet to client: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
+}
 
 
 

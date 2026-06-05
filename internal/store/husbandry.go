@@ -11,20 +11,20 @@ type HusbandryStore struct {
 
 // HusbandryFeed represents a child record of a feeding activity entry
 type HusbandryFeed struct {
-	Id              int64     `json:"id"`
-	HusbandryDataId int64     `json:"husbandryDataId"`
-	FeedType        *string    `json:"feedType"`
-	FeedAmountKg    *float64   `json:"feedAmountKg"`
-	CreatedAt       time.Time `json:"createdAt"`
+	Id              		int64     `json:"id"`
+	HusbandryDataId 		int64     `json:"husbandryDataId"`
+	FeedType        		*string    `json:"feedType"`
+	FeedAmountKg    		*float64   `json:"feedAmountKg"`
+	CreatedAt       		time.Time `json:"createdAt"`
 }
 
 // HusbandrySupplement represents a child record of a supplement application entry
 type HusbandrySupplement struct {
-	Id              int64     `json:"id"`
-	HusbandryDataId int64     `json:"husbandryDataId"`
-	SupplementName  *string    `json:"supplementName"`
-	SupplementDosageGrams *float64 `json:"supplementDosageGrams"`
-	CreatedAt       time.Time `json:"createdAt"`
+	Id              		int64     `json:"id"`
+	HusbandryDataId 		int64     `json:"husbandryDataId"`
+	SupplementName  		*string    `json:"supplementName"`
+	SupplementDosageGrams 	*float64 `json:"supplementDosageGrams"`
+	CreatedAt       		time.Time `json:"createdAt"`
 }
 
 // HusbandryData represents the parent checkpoint record containing environmental parameters

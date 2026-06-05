@@ -121,6 +121,39 @@ func (s *TankStore) CreateWithInitialHusbandryData(ctx context.Context, tc *Tank
 
 
 
+// Delete enforces user ownership protection parameters directly inside the SQL query execution layer
+func (s *TankStore) DeleteTank(ctx context.Context, tankId int64, userId int64) error {
+	query := `
+		DELETE FROM tanks
+		WHERE id = $1 AND user_id = $2;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	result, err := s.db.ExecContext(ctx, query, tankId, userId)
+	if err != nil {
+		return err
+	}
+
+	// Check if any row was actually deleted
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	// If no rows were affected, it means either the tank doesn't exist, or it doesn't belong to this user
+	if rowsAffected == 0 {
+		return ErrNotFound // Ensure your store package exports a standard ErrNotFound error
+	}
+
+	return nil
+}
+
+
+
+
+
 
 
 
