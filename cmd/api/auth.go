@@ -985,19 +985,7 @@ func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Req
 	// CONDITION C: GOOGLE RECORD EXISTS AND IS FULLY COMPLETE
 	app.logger.Infow("user identity successfully resolved and authorized via google track", "user_id", finalUserID)
 
-	// 7. ISSUE THE INTERNAL SYSTEM JWT SESSIONS
-	// (Call your app token issuance logic here. Example assuming your token signature method style:)
-	/*
-		tokenPair, err := app.generateTokens(finalUserID)
-		if err != nil {
-			app.internalServerError(w, r, err)
-			return
-		}
-
-		if err := app.jsonResponse(w, http.StatusOK, "Login successful", tokenPair); err != nil {
-			app.internalServerError(w, r, err)
-		}
-	*/
+	// 7.SECURE SECURITY LIFELINE GENERATION (JWT + COMPLIANT REFRESH PAIR)
 
 	userIDStr := fmt.Sprintf("%d", finalUserID)
 	accessToken, err := app.authenticator.GenerateToken(userIDStr, oauthAccount.UserType)
