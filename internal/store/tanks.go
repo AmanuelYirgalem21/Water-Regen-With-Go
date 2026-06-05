@@ -43,7 +43,7 @@ type Tank struct {
 }
 
 
-func (s *TankStore) Insert(ctx context.Context, tank *Tank) error {
+func (s *TankStore) CreateTank(ctx context.Context, tank *Tank) error {
     query := `
         INSERT INTO tanks (
             tank_name, strain, avg_body_weight_at_stocking, number_stocked, 
@@ -51,6 +51,9 @@ func (s *TankStore) Insert(ctx context.Context, tank *Tank) error {
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         RETURNING id, created_at, updated_at;
     `
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
 
     // Reusable mapping utility to balance Go pointers versus actual Database NULL footprints
     toNullFloat := func(f *float64) sql.NullFloat64 {
@@ -75,4 +78,75 @@ func (s *TankStore) Insert(ctx context.Context, tank *Tank) error {
     ).Scan(&tank.Id, &tank.CreatedAt, &tank.UpdatedAt)
 
     return err
+}
+
+func (s *TankStore) GetAllTanks(ctx context.Context) ([]*Tank, error) {
+	query := `
+        SELECT 
+            id, tank_name, strain, avg_body_weight_at_stocking, number_stocked, 
+            water_temperature, salinity, dissolved_oxygen, ph, nh4_ammonia, no2_nitrite, alkalinity,
+            created_at, updated_at
+        FROM tanks
+        ORDER BY created_at DESC;
+    `
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	// Passing the newly bounded timeout context down to the query execution engine
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	tanks := []*Tank{}
+
+	for rows.Next() {
+		var t Tank
+		var waterTemp, sal, do, ph, nh4, no2, alk sql.NullFloat64
+
+		err := rows.Scan(
+			&t.Id,
+			&t.TankName,
+			&t.Strain,
+			&t.AvgBodyWeightAtStocking,
+			&t.NumberStocked,
+			&waterTemp,
+			&sal,
+			&do,
+			&ph,
+			&nh4,
+			&no2,
+			&alk,
+			&t.CreatedAt,
+			&t.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		fromNullFloat := func(nf sql.NullFloat64) *float64 {
+			if !nf.Valid {
+				return nil
+			}
+			return &nf.Float64
+		}
+
+		t.WaterTemperature = fromNullFloat(waterTemp)
+		t.Salinity = fromNullFloat(sal)
+		t.DissolvedOxygen = fromNullFloat(do)
+		t.PH = fromNullFloat(ph)
+		t.NH4Ammonia = fromNullFloat(nh4)
+		t.NO2Nitrite = fromNullFloat(no2)
+		t.Alkalinity = fromNullFloat(alk)
+
+		tanks = append(tanks, &t)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return tanks, nil
 }

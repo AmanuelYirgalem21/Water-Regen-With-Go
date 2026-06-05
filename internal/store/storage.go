@@ -45,7 +45,8 @@ type Storage struct {
 		RegisterNewOAuthUser(ctx context.Context, user *User, mapping *UserOAuthAccount) error
 	}
 	Tanks interface {
-		Insert(context.Context, *Tank) error
+		CreateTank(context.Context, *Tank) error
+		GetAllTanks(context.Context) ([]*Tank, error)
 	}
 }
 

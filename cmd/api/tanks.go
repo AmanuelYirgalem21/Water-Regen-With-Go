@@ -28,6 +28,22 @@ type CreateTankResponse struct {
     CreatedAt time.Time `json:"createdAt"`
 }
 
+type TankResponse struct {
+    Id                         int64        `json:"id"`
+    TankName                   string       `json:"tankName"`
+    Strain                     string       `json:"strain"`
+    AvgBodyWeightAtStocking    float64      `json:"avgBodyWeightAtStocking"`
+    NumberStocked              int32        `json:"numberStocked"`
+    WaterTemperature           *float64     `json:"waterTemperature,omitempty"`
+    Salinity                   *float64     `json:"salinity,omitempty"`
+    DissolvedOxygen            *float64     `json:"dissolvedOxygen,omitempty"`
+    PH                         *float64     `json:"ph,omitempty"`
+    NH4Ammonia                 *float64     `json:"nh4Ammonia,omitempty"`
+    NO2Nitrite                 *float64     `json:"no2Nitrite,omitempty"`
+    Alkalinity                 *float64     `json:"alkalinity,omitempty"`
+    CreatedAt                  time.Time    `json:"createdAt"`
+}
+
 // CreateTankHandler Initializes a new aqua culture containment profile in the storage matrix
 //
 //  @Summary        Register and configure a new shrimp tank
@@ -80,7 +96,7 @@ func (app *application) createTankHandler(w http.ResponseWriter, r *http.Request
     }
 
     // 5. Fire your persistence model query routines (Passing the context trace safely down)
-    if err := app.store.Tanks.Insert(r.Context(), tank); err != nil {
+    if err := app.store.Tanks.CreateTank(r.Context(), tank); err != nil {
         wrappedErr := fmt.Errorf("failed executing database transaction insert pipeline for tank allocation: %w", err)
         app.internalServerError(w, r, wrappedErr)
         return
@@ -96,6 +112,63 @@ func (app *application) createTankHandler(w http.ResponseWriter, r *http.Request
     // 6. Return response packet out using the compliant JSON wrapper format (HTTP 201 Created)
     if err := app.jsonResponse(w, http.StatusCreated, "Tank profile provisioned and recorded successfully.", responseData); err != nil {
         wrappedErr := fmt.Errorf("failed marshalling configuration confirmation footprint stream back to client: %w", err)
+        app.internalServerError(w, r, wrappedErr)
+    }
+}
+
+
+// ListTanksHandler Retrieves all registered aqua culture containment perimeters
+//
+//  @Summary        List all tanks
+//  @Description    Fetches the comprehensive collection of active asset configurations from the storage matrix
+//  @Tags           Tanks
+//  @Accept         json
+//  @Produce        json
+//  @Param          Authorization   header      string                                  true    "Bearer {token}"
+//  @Success        200             {object}    EnvelopeSuccessResponse{data=[]TankResponse} "Collection of tank assets retrieved successfully"
+//  @Failure        401             {object}    EnvelopeErrorResponse                   "Missing, invalid, or expired cryptographic authentication session token parameters"
+//  @Failure        403             {object}    EnvelopeErrorResponse                   "Unauthorized role tier interaction: restricted to target permissions matrix"
+//  @Failure        500             {object}    EnvelopeErrorResponse                   "Internal database query pipeline failure or runtime exception encountered"
+//  @Router         /v1/tanks [get]
+func (app *application) listTanksHandler(w http.ResponseWriter, r *http.Request) {
+    // 1. Recover the pre-verified context tracking identity profile
+    user := app.getUserFromContext(r)
+
+    // 2. Fetch the records using the database repository method
+    tanks, err := app.store.Tanks.GetAllTanks(r.Context())
+    if err != nil {
+        wrappedErr := fmt.Errorf("failed executing database scan select queries for tanks collection: %w", err)
+        app.internalServerError(w, r, wrappedErr)
+        return
+    }
+
+    // 3. Initialize an empty slice so that if there are zero tanks, the API responds with [] instead of null
+    tanksList := make([]TankResponse, 0, len(tanks))
+
+    // 4. Map the domain database models directly to our lightweight transport responses
+    for _, t := range tanks {
+        tanksList = append(tanksList, TankResponse{
+            Id:                      t.Id,
+            TankName:                t.TankName,
+            Strain:                  string(t.Strain), // Convert our custom type back to plain string
+            AvgBodyWeightAtStocking: t.AvgBodyWeightAtStocking,
+            NumberStocked:           t.NumberStocked,
+            WaterTemperature:        t.WaterTemperature,
+            Salinity:                t.Salinity,
+            DissolvedOxygen:         t.DissolvedOxygen,
+            PH:                      t.PH,
+            NH4Ammonia:              t.NH4Ammonia,
+            NO2Nitrite:              t.NO2Nitrite,
+            Alkalinity:              t.Alkalinity,
+            CreatedAt:               t.CreatedAt,
+        })
+    }
+
+    app.logger.Infow("successfully pulled records stream from data matrix", "count", len(tanksList), "requester_id", user.Id)
+
+    // 5. Send out using your unified JSON response layout
+    if err := app.jsonResponse(w, http.StatusOK, "Tanks collection retrieved successfully.", tanksList); err != nil {
+        wrappedErr := fmt.Errorf("failed marshalling data collections back to client footprint stream: %w", err)
         app.internalServerError(w, r, wrappedErr)
     }
 }
