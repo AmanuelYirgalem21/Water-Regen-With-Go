@@ -47,6 +47,7 @@ type Storage struct {
 	Tanks interface {
 		CreateWithInitialHusbandryData(context.Context, *TankAtCreation) error
 		DeleteTank(context.Context, int64, int64) error
+		GetUserTanksWithHistory(context.Context, int64) ([]*TankWithHusbandryHistory, error)
 	}
 }
 

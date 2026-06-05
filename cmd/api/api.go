@@ -127,6 +127,7 @@ func (app *application) mount() http.Handler {
             r.Use(app.RequireRole("normal_user"))
             r.Post("/", app.createTankHandler)
 			r.Delete("/{id}", app.deleteTankHandler)
+			r.Get("/", app.getAllUserTanksHandler)
 
         })
 

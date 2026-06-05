@@ -4,6 +4,9 @@ import (
 	"database/sql"
 	"time"
 	"context"
+	"fmt"
+	
+	"github.com/lib/pq"
 
 )
 
@@ -54,6 +57,12 @@ type TankInitialHusbandryData struct {
 type TankAtCreation struct {
 	Tank                               // Promotes all base fields up into this struct scope level cleanly
 	TankInitialHusbandryData 			*TankInitialHusbandryData `json:"initialMetrics,omitempty"`
+}
+
+// TankWithHusbandryHistory represents a comprehensive asset profile containing its full history
+type TankWithHusbandryHistory struct {
+	Tank                                           // Promotes all core fields (Id, TankCode, TankName, etc.)
+	HusbandryHistory []*TankInitialHusbandryData `json:"husbandryHistory"`
 }
 
 
@@ -149,6 +158,207 @@ func (s *TankStore) DeleteTank(ctx context.Context, tankId int64, userId int64) 
 
 	return nil
 }
+
+
+
+// GetUserTanksWithHistory fetches all tanks for a user alongside every associated husbandry record
+func (s *TankStore) GetUserTanksWithHistory(ctx context.Context, userId int64) ([]*TankWithHusbandryHistory, error) {
+	// 1. Fetch all tanks belonging to the user
+	tankQuery := `
+		SELECT id, tank_code, tank_name, user_id, strain, avg_body_weight_at_stocking_grams, 
+		       number_stocked_pcs, salinity_percentage, created_at, updated_at
+		FROM tanks
+		WHERE user_id = $1
+		ORDER BY created_at DESC;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	rows, err := s.db.QueryContext(ctx, tankQuery, userId)
+	if err != nil {
+		return nil, fmt.Errorf("failed querying user tanks: %w", err)
+	}
+	defer rows.Close()
+
+	var tankList []*TankWithHusbandryHistory
+	tankMap := make(map[int64]*TankWithHusbandryHistory)
+	var tankIds []int64
+
+	for rows.Next() {
+		var th TankWithHusbandryHistory
+		th.HusbandryHistory = []*TankInitialHusbandryData{} // Initialize an empty array instead of leaving it nil
+
+		err := rows.Scan(
+			&th.Tank.Id,
+			&th.Tank.TankCode,
+			&th.Tank.TankName,
+			&th.Tank.UserId,
+			&th.Tank.Strain,
+			&th.Tank.AvgBodyWeightAtStockingGrams,
+			&th.Tank.NumberStockedPcs,
+			&th.Tank.SalinityPercentage,
+			&th.Tank.CreatedAt,
+			&th.Tank.UpdatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed scanning tank row: %w", err)
+		}
+
+		tankList = append(tankList, &th)
+		tankMap[th.Tank.Id] = &th
+		tankIds = append(tankIds, th.Tank.Id)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+
+	// 2. If the user has no tanks, we can safely exit early with an empty slice
+	if len(tankIds) == 0 {
+		return tankList, nil
+	}
+
+	// 3. Fetch all husbandry historical parameters linked to the fetched tanks
+	// We use pq.Array (or manual binding formatting) to fetch everything in a single optimized query round-trip
+	metricsQuery := `
+		SELECT id, tank_id, observation_timestamp, water_temperature_celsius, 
+		       dissolved_oxygen_mg_per_l, ph_value, nh4_ammonia_mg_per_l, 
+		       no2_nitrite_mg_per_l, alkalinity_mg_per_l, created_at, updated_at
+		FROM husbandry_data
+		WHERE tank_id = ANY($1)
+		ORDER BY observation_timestamp DESC;
+	`
+
+	metricRows, err := s.db.QueryContext(ctx, metricsQuery, pq.Array(tankIds)) // Ensure github.com/lib/pq is imported in your store
+	if err != nil {
+		return nil, fmt.Errorf("failed querying related husbandry historical data logs: %w", err)
+	}
+	defer metricRows.Close()
+
+	for metricRows.Next() {
+		var m TankInitialHusbandryData
+		var tankId int64
+
+		err := metricRows.Scan(
+			&m.Id,
+			&tankId,
+			&m.ObservationTimestamp,
+			&m.WaterTemperatureCelsius,
+			&m.DissolvedOxygenMgPerL,
+			&m.PhValue,
+			&m.Nh4AmmoniaMgPerL,
+			&m.No2NitriteMgPerL,
+			&m.AlkalinityMgPerL,
+			&m.CreatedAt,
+			&m.UpdatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed scanning husbandry metrics record: %w", err)
+		}
+
+		// Append the metric timeline record back onto its parent tank object pointer directly
+		if parentTank, exists := tankMap[tankId]; exists {
+			parentTank.HusbandryHistory = append(parentTank.HusbandryHistory, &m)
+		}
+	}
+
+	if err = metricRows.Err(); err != nil {
+		return nil, err
+	}
+
+	return tankList, nil
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

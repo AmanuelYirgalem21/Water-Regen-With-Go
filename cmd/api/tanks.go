@@ -164,7 +164,34 @@ func (app *application) deleteTankHandler(w http.ResponseWriter, r *http.Request
 
 
 
+// getUserTanksHandler Retrieves an array profile of all tanks including nested historical logging records
+//
+//	@Summary		Get user tanks with historical logs
+//	@Description	Fetches a detailed catalog graph tracking every tank belonging strictly to the requesting user context, embedding a chronological sub-array array profile of historical husbandry data metrics.
+//	@Tags			Tanks
+//	@Accept			json
+//	@Produce		json
+//	@Success		200	{object}	EnvelopeSuccessResponse{data=[]store.TankWithHusbandryHistory}	"Complete tank and historical operational metrics dashboard retrieved successfully"
+//	@Failure		401	{object}	EnvelopeErrorResponse											"Missing, invalid, or expired session token credentials"
+//	@Failure		500	{object}	EnvelopeErrorResponse											"Internal runtime database query timeouts or connection pool resource exceptions"
+//	@Router			/v1/tanks [get]
+func (app *application) getAllUserTanksHandler(w http.ResponseWriter, r *http.Request) {
+	user := app.getUserFromContext(r)
 
+	// 1. Extract the complex relational payload matrix graph from the storage layer
+	tanksWithHistory, err := app.store.Tanks.GetUserTanksWithHistory(r.Context(), user.Id)
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed compiling full asset profile ledger graphs for user context: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 2. Return payload inside the secure network architecture success envelope mapping format
+	if err := app.jsonResponse(w, http.StatusOK, "User dashboard telemetry compiled successfully", tanksWithHistory); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling aggregate tank history objects out to client: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
+}
 
 
 
