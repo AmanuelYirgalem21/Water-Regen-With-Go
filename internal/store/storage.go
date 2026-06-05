@@ -49,6 +49,7 @@ type Storage struct {
 		DeleteTank(context.Context, int64, int64) error
 		GetUserTanksWithHistory(context.Context, int64) ([]*TankWithHusbandryHistory, error)
 		GetByTankAndUserId(context.Context, int64, int64) (*TankWithHusbandryHistory, error)
+		UpdateTank(context.Context, *Tank) error
 	}
 }
 

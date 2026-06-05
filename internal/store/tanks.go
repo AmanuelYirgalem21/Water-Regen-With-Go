@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 	"errors"
-	
+
 	"github.com/lib/pq"
 
 )
@@ -356,7 +356,35 @@ func (s *TankStore) GetByTankAndUserId(ctx context.Context, tankId int64, userId
 
 
 
+// Update targets and alters only the mutable asset properties allowed by the business rules
+func (s *TankStore) UpdateTank(ctx context.Context, t *Tank) error {
+	query := `
+		UPDATE tanks
+		SET tank_name = $1, strain = $2, salinity_percentage = $3, updated_at = now()
+		WHERE id = $4 AND user_id = $5
+		RETURNING tank_code, created_at, updated_at;
+	`
 
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	err := s.db.QueryRowContext(ctx, query,
+		t.TankName,
+		t.Strain,
+		t.SalinityPercentage, // Handles Go nil pointer -> SQL NULL gracefully
+		t.Id,
+		t.UserId,
+	).Scan(&t.TankCode, &t.CreatedAt, &t.UpdatedAt)
+
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound // Enforces boundaries if the tank isn't found or isn't owned by this user
+		}
+		return err
+	}
+
+	return nil
+}
 
 
 

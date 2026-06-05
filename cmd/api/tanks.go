@@ -40,6 +40,12 @@ type CreateTankResponse struct {
 	InitialMetrics *store.TankInitialHusbandryData `json:"initialMetrics,omitempty"`
 }
 
+type UpdateTankRequest struct {
+	TankName           *string             `json:"tankName,omitempty" validate:"omitempty,max=100"`
+	Strain             *store.ShrimpStrain `json:"strain,omitempty" validate:"omitempty,oneof=sis-1 sis-2 sis-3 sis-4"`
+	SalinityPercentage *float64            `json:"salinityPercentage,omitempty" validate:"omitempty,gte=0"`
+}
+
 // createTankHandler Instantiates a fresh tank tracking asset entry
 //
 //	@Summary		Provision a new shrimp farming tank
@@ -240,6 +246,102 @@ func (app *application) getTankByIdHandler(w http.ResponseWriter, r *http.Reques
 		app.internalServerError(w, r, wrappedErr)
 	}
 }
+
+
+// updateTankHandler Modifies mutable properties of an owned tank tracking asset entry
+//
+//	@Summary		Update an owned tank's attributes
+//	@Description	Updates only the name, strain, or salinity attributes of a specific tank. Enforces tenancy ownership constraints matching the authenticated session context.
+//	@Tags			Tanks
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		int64												true	"The database primary key increment sequence assigned to the target tank"
+//	@Param			payload	body		UpdateTankRequest									true	"JSON body containing mutable fields allowed for partial modifications"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=store.Tank}			"Tank asset record updated successfully"
+//	@Failure		400		{object}	EnvelopeErrorResponse								"Malformed request JSON payload or validation constraint violation"
+//	@Failure		401		{object}	EnvelopeErrorResponse								"Missing or expired session authentication context tokens"
+//	@Failure		404		{object}	EnvelopeErrorResponse								"Target asset profile not found or multi-tenancy access breach"
+//	@Failure		500		{object}	EnvelopeErrorResponse								"Internal backend, resource pool exhaustion, or storage pipeline exceptions"
+//	@Router			/v1/tanks/{id} [patch]
+func (app *application) updateTankHandler(w http.ResponseWriter, r *http.Request) {
+	user := app.getUserFromContext(r)
+
+	// 1. Extract path route parameters and convert string to int64 safely
+	idParam := chi.URLParam(r, "id")
+	tankId, err := strconv.ParseInt(idParam, 10, 64)
+	if err != nil || tankId < 1 {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid tank ID parameter format"))
+		return
+	}
+
+	// 2. Parse outbox partial JSON changes
+	var payload UpdateTankRequest
+	if err := readJSON(w, r, &payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("failed parsing inbound updates layout: %w", err))
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("validation constraints violation: %w", err))
+		return
+	}
+
+	// 3. Fetch the current state of the tank to allow safe partial patching
+	// This utilizes the repository function we built in the previous step
+	currentProfile, err := app.store.Tanks.GetByTankAndUserId(r.Context(), tankId, user.Id)
+	if err != nil {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			wrappedErr := fmt.Errorf("tank with ID %d not found or the user is not the owner: %w", tankId, err)
+			app.notFoundResponse(w, r, wrappedErr)
+		default:
+			wrappedErr := fmt.Errorf("failed verifying target asset integrity: %w", err)
+			app.internalServerError(w, r, wrappedErr)
+		}
+		return
+	}
+
+	// 4. Bind changes conditionally onto the core tank object
+	patchedTank := currentProfile.Tank
+
+	if payload.TankName != nil {
+		patchedTank.TankName = *payload.TankName
+	}
+	if payload.Strain != nil {
+		patchedTank.Strain = *payload.Strain
+	}
+	if payload.SalinityPercentage != nil {
+		patchedTank.SalinityPercentage = payload.SalinityPercentage
+	}
+
+	// 5. Execute persistence updates down inside the storage repository layer
+	if err := app.store.Tanks.UpdateTank(r.Context(), &patchedTank); err != nil {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			wrappedErr := fmt.Errorf("tank with ID %d not found or the user is not the owner: %w", tankId, err)
+			app.notFoundResponse(w, r, wrappedErr)
+		default:
+			wrappedErr := fmt.Errorf("failed processing asset updating transaction sequence: %w", err)
+			app.internalServerError(w, r, wrappedErr)
+		}
+		return
+	}
+
+	// 6. Return response back using HTTP 200 OK along with the patched data structure
+	if err := app.jsonResponse(w, http.StatusOK, "Tank updated successfully", patchedTank); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling updated state packet out to client: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
+}
+
+
+
+
+
+
+
+
+
 
 
 

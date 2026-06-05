@@ -129,6 +129,7 @@ func (app *application) mount() http.Handler {
 			r.Delete("/{id}", app.deleteTankHandler)
 			r.Get("/", app.getAllUserTanksHandler)
 			r.Get("/{id}", app.getTankByIdHandler)
+			r.Patch("/{id}", app.updateTankHandler)
         })
 
 	})
