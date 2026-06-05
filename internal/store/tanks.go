@@ -5,6 +5,7 @@ import (
 	"time"
 	"context"
 	"fmt"
+	"errors"
 	
 	"github.com/lib/pq"
 
@@ -271,6 +272,86 @@ func (s *TankStore) GetUserTanksWithHistory(ctx context.Context, userId int64) (
 }
 
 
+
+
+// GetByTankAndUserId fetches a single tank profile alongside its entire chronological logging ledger
+func (s *TankStore) GetByTankAndUserId(ctx context.Context, tankId int64, userId int64) (*TankWithHusbandryHistory, error) {
+	// 1. Fetch the core tank asset metadata
+	tankQuery := `
+		SELECT id, tank_code, tank_name, user_id, strain, avg_body_weight_at_stocking_grams, 
+		       number_stocked_pcs, salinity_percentage, created_at, updated_at
+		FROM tanks
+		WHERE id = $1 AND user_id = $2;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	var th TankWithHusbandryHistory
+	th.HusbandryHistory = []*TankInitialHusbandryData{} // Pre-initialize to avoid JSON null outputs
+
+	err := s.db.QueryRowContext(ctx, tankQuery, tankId, userId).Scan(
+		&th.Tank.Id,
+		&th.Tank.TankCode,
+		&th.Tank.TankName,
+		&th.Tank.UserId,
+		&th.Tank.Strain,
+		&th.Tank.AvgBodyWeightAtStockingGrams,
+		&th.Tank.NumberStockedPcs,
+		&th.Tank.SalinityPercentage, // Safely handles SQL NULL -> Go pointer nil
+		&th.Tank.CreatedAt,
+		&th.Tank.UpdatedAt,
+	)
+
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound // Standardized layer-safe boundary error
+		}
+		return nil, err
+	}
+
+	// 2. Fetch all related water metrics logs for this single tank
+	metricsQuery := `
+		SELECT id, observation_timestamp, water_temperature_celsius, 
+		       dissolved_oxygen_mg_per_l, ph_value, nh4_ammonia_mg_per_l, 
+		       no2_nitrite_mg_per_l, alkalinity_mg_per_l, created_at, updated_at
+		FROM husbandry_data
+		WHERE tank_id = $1
+		ORDER BY observation_timestamp DESC;
+	`
+
+	rows, err := s.db.QueryContext(ctx, metricsQuery, tankId)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var m TankInitialHusbandryData
+		err := rows.Scan(
+			&m.Id,
+			&m.ObservationTimestamp,
+			&m.WaterTemperatureCelsius, // Safely handles SQL NULL -> Go pointer nil
+			&m.DissolvedOxygenMgPerL,   // Safely handles SQL NULL -> Go pointer nil
+			&m.PhValue,                 // Safely handles SQL NULL -> Go pointer nil
+			&m.Nh4AmmoniaMgPerL,        // Safely handles SQL NULL -> Go pointer nil
+			&m.No2NitriteMgPerL,        // Safely handles SQL NULL -> Go pointer nil
+			&m.AlkalinityMgPerL,        // Safely handles SQL NULL -> Go pointer nil
+			&m.CreatedAt,
+			&m.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		th.HusbandryHistory = append(th.HusbandryHistory, &m)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return &th, nil
+}
 
 
 

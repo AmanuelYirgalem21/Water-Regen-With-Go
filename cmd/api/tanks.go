@@ -187,7 +187,7 @@ func (app *application) getAllUserTanksHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	// 2. Return payload inside the secure network architecture success envelope mapping format
-	if err := app.jsonResponse(w, http.StatusOK, "User dashboard telemetry compiled successfully", tanksWithHistory); err != nil {
+	if err := app.jsonResponse(w, http.StatusOK, "User tanks with history retrieved successfully", tanksWithHistory); err != nil {
 		wrappedErr := fmt.Errorf("failed marshalling aggregate tank history objects out to client: %w", err)
 		app.internalServerError(w, r, wrappedErr)
 	}
@@ -195,6 +195,51 @@ func (app *application) getAllUserTanksHandler(w http.ResponseWriter, r *http.Re
 
 
 
+// getTankByIdHandler Compiles an inclusive asset tracking profile map for a singular target tank id
+//
+//	@Summary		Get details for a specific tank
+//	@Description	Loads full contextual structural details and a chronological array grid of environmental records matching a specific tank primary key sequence. Enforces absolute tenancy validation.
+//	@Tags			Tanks
+//	@Accept			json
+//	@Produce		json
+//	@Param			id	path		int64												true	"The database primary key increment sequence assigned to the target tank"
+//	@Success		200	{object}	EnvelopeSuccessResponse{data=store.TankWithHusbandryHistory}	"Tank record data structure profile compiled successfully"
+//	@Failure		400	{object}	EnvelopeErrorResponse								"Malformed URL path conversion parameters"
+//	@Failure		401	{object}	EnvelopeErrorResponse								"Missing, invalid, or expired session authentication context"
+//	@Failure		404	{object}	EnvelopeErrorResponse								"Target asset profile not found or permission restriction breach"
+//	@Failure		500	{object}	EnvelopeErrorResponse								"Internal backend, resource pool lock, or storage transaction exceptions"
+//	@Router			/v1/tanks/{id} [get]
+func (app *application) getTankByIdHandler(w http.ResponseWriter, r *http.Request) {
+	user := app.getUserFromContext(r)
+
+	// 1. Extract path route parameters and convert string to int64 safely
+	idParam := chi.URLParam(r, "id")
+	tankId, err := strconv.ParseInt(idParam, 10, 64)
+	if err != nil || tankId < 1 {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid tank ID parameter format"))
+		return
+	}
+
+	// 2. Fetch the aggregate entity graph from the repository
+	tankWithHistory, err := app.store.Tanks.GetByTankAndUserId(r.Context(), tankId, user.Id)
+	if err != nil {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			wrappedErr := fmt.Errorf("tank with ID %d not found or the user is not the owner: %w", tankId, err)
+			app.notFoundResponse(w, r, wrappedErr)
+		default:
+			wrappedErr := fmt.Errorf("failed locating target aggregate tank history ledger: %w", err)
+			app.internalServerError(w, r, wrappedErr)
+		}
+		return
+	}
+
+	// 3. Dispatch data back to the mobile layout pipeline wrapper context
+	if err := app.jsonResponse(w, http.StatusOK, "Tank data retrieved successfully", tankWithHistory); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling object telemetry data back to client: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
+}
 
 
 
