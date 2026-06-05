@@ -51,6 +51,9 @@ type Storage struct {
 		GetByTankAndUserId(context.Context, int64, int64) (*TankWithHusbandryHistory, error)
 		UpdateTank(context.Context, *Tank) error
 	}
+	Husbandry interface {
+		CreateHusbandryRecord(context.Context, *HusbandryData) error
+	}
 }
 
 func NewStorage(db *sql.DB) Storage {
@@ -61,6 +64,7 @@ func NewStorage(db *sql.DB) Storage {
 		ResetTokens:   &ResetTokenStore{db},
 		OAuth:         &UserOAuthAccountStore{db},
 		Tanks:         &TankStore{db},
+		Husbandry:     &HusbandryStore{db},
 	}
 }
 

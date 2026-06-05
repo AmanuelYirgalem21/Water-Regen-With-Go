@@ -477,8 +477,6 @@ func (app *application) updateTankHandler(w http.ResponseWriter, r *http.Request
 
 
 
-
-
 // type CreateTankRequestPayload struct {
 //     TankName                string   `json:"tankName" validate:"required,max=100"`
 //     Strain                  string   `json:"strain" validate:"required,oneof=sis-1 sis-2 sis-3 sis-4"`

@@ -132,6 +132,12 @@ func (app *application) mount() http.Handler {
 			r.Patch("/{id}", app.updateTankHandler)
         })
 
+		r.Route("/husbandry", func(r chi.Router) {
+			r.Use(app.AuthTokenMiddleware)
+			r.Use(app.RequireRole("normal_user"))
+			r.Post("/{id}", app.addHusbandryRecordHandler)
+		})
+
 	})
 	return r
 }

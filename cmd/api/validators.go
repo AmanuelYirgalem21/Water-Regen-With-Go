@@ -3,6 +3,7 @@ package main
 import (
 	"regexp"
 	"unicode"
+	"time"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -24,6 +25,7 @@ func init() {
 	Validate.RegisterValidation("ethiopianPhone", validateEthiopianPhone)
 	Validate.RegisterValidation("customUsername", validateCustomUsername)
 	Validate.RegisterValidation("customPassword", validateCustomPassword)
+	Validate.RegisterValidation("pastOrPresent", validatePastOrPresent)
 }
 
 // Dedicated function wrapper keeps the init block clean
@@ -80,4 +82,15 @@ func validateCustomPassword(fl validator.FieldLevel) bool {
 	}
 
 	return typeCount >= 2
+}
+
+// validatePastOrPresent asserts that an incoming time parameter is dropped in the past or present.
+// It applies a small 2-second lookahead buffer to safely account for standard network latency variance.
+func validatePastOrPresent(fl validator.FieldLevel) bool {
+	t, ok := fl.Field().Interface().(time.Time)
+	if !ok {
+		return false
+	}
+
+	return t.Before(time.Now().Add(2 * time.Second))
 }
