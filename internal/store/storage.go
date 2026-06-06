@@ -54,6 +54,9 @@ type Storage struct {
 	Husbandry interface {
 		CreateHusbandryRecord(context.Context, *HusbandryData) error
 	}
+	EstimatedHarvests interface {
+		InsertEstimatedHarvest(context.Context, *EstimatedHarvest) error
+	}
 }
 
 func NewStorage(db *sql.DB) Storage {
@@ -65,6 +68,7 @@ func NewStorage(db *sql.DB) Storage {
 		OAuth:         &UserOAuthAccountStore{db},
 		Tanks:         &TankStore{db},
 		Husbandry:     &HusbandryStore{db},
+		EstimatedHarvests: &HarvestStore{db},
 	}
 }
 

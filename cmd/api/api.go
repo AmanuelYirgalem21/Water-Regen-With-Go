@@ -138,6 +138,15 @@ func (app *application) mount() http.Handler {
 			r.Post("/{id}", app.addHusbandryRecordHandler)
 		})
 
+
+		r.Route("/estimated-harvests", func(r chi.Router) {
+            r.Use(app.AuthTokenMiddleware)
+            r.Use(app.RequireRole("normal_user"))
+            
+            r.Post("/{tankId}", app.createEstimatedHarvestHandler)
+        })
+
+	
 	})
 	return r
 }
