@@ -57,18 +57,19 @@ type Storage struct {
 	EstimatedHarvests interface {
 		InsertEstimatedHarvest(context.Context, *EstimatedHarvest) error
 		GetHarvestSummaryMetrics(context.Context, int64, int64, time.Time, time.Time) (*HarvestSummaryReport, error)
+		GetTankAquacultureOverView(context.Context, int64, int64, time.Time, time.Time, bool, bool) (*TankAnalyticsReport, error)
 	}
 }
 
 func NewStorage(db *sql.DB) Storage {
 	return Storage{
-		Auth:          &AuthStore{db},
-		Users:         &UserStore{db},
-		RefreshTokens: &RefreshTokenStore{db},
-		ResetTokens:   &ResetTokenStore{db},
-		OAuth:         &UserOAuthAccountStore{db},
-		Tanks:         &TankStore{db},
-		Husbandry:     &HusbandryStore{db},
+		Auth:              &AuthStore{db},
+		Users:             &UserStore{db},
+		RefreshTokens:     &RefreshTokenStore{db},
+		ResetTokens:       &ResetTokenStore{db},
+		OAuth:             &UserOAuthAccountStore{db},
+		Tanks:             &TankStore{db},
+		Husbandry:         &HusbandryStore{db},
 		EstimatedHarvests: &HarvestStore{db},
 	}
 }

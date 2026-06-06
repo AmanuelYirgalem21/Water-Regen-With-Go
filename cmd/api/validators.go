@@ -2,8 +2,8 @@ package main
 
 import (
 	"regexp"
-	"unicode"
 	"time"
+	"unicode"
 
 	"github.com/go-playground/validator/v10"
 )

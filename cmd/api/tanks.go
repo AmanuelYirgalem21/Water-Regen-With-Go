@@ -1,42 +1,40 @@
 package main
 
 import (
-	"time"
-	"net/http"
-	"fmt"
-	"strconv"
 	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
 
-	"github.com/waterregen/backend/internal/store"
 	"github.com/go-chi/chi/v5"
-
+	"github.com/waterregen/backend/internal/store"
 )
-
 
 // CreateTankRequest represents the incoming JSON schema context
 type CreateTankRequest struct {
-	TankName                     		string             `json:"tankName" validate:"required,max=100"`
-	Strain                       		store.ShrimpStrain `json:"strain" validate:"required,oneof=sis-1 sis-2 sis-3 sis-4"`
-	AvgBodyWeightAtStockingGrams 		float64            `json:"avgBodyWeightAtStockingGrams" validate:"required,gt=0"`
-	NumberStockedPcs             		int32              `json:"numberStockedPcs" validate:"required,gte=0"`
-	SalinityPercentage           		*float64           `json:"salinityPercentage,omitempty" validate:"omitempty,gte=0,lte=100"`
+	TankName                     string             `json:"tankName" validate:"required,max=100"`
+	Strain                       store.ShrimpStrain `json:"strain" validate:"required,oneof=sis-1 sis-2 sis-3 sis-4"`
+	AvgBodyWeightAtStockingGrams float64            `json:"avgBodyWeightAtStockingGrams" validate:"required,gt=0"`
+	NumberStockedPcs             int32              `json:"numberStockedPcs" validate:"required,gte=0"`
+	SalinityPercentage           *float64           `json:"salinityPercentage,omitempty" validate:"omitempty,gte=0,lte=100"`
 
 	// Optional initial metrics nested payload configuration
-	InitialHusbandryData        		*InitialHusbandryDataRequest `json:"initialMetrics,omitempty" validate:"omitempty"`
+	InitialHusbandryData *InitialHusbandryDataRequest `json:"initialMetrics,omitempty" validate:"omitempty"`
 }
 
 type InitialHusbandryDataRequest struct {
-	WaterTemperatureCelsius 			*float64 `json:"waterTemperatureCelsius,omitempty" validate:"omitempty"`
-	DissolvedOxygenMgPerL   			*float64 `json:"dissolvedOxygenMgPerL,omitempty" validate:"omitempty,gte=0"`
-	PhValue                 			*float64 `json:"phValue,omitempty" validate:"omitempty"`
-	Nh4AmmoniaMgPerL        			*float64 `json:"nh4AmmoniaMgPerL,omitempty" validate:"omitempty,gte=0"`
-	No2NitriteMgPerL        			*float64 `json:"no2NitriteMgPerL,omitempty" validate:"omitempty,gte=0"`
-	AlkalinityMgPerL        			*float64 `json:"alkalinityMgPerL,omitempty" validate:"omitempty,gte=0"`
+	WaterTemperatureCelsius *float64 `json:"waterTemperatureCelsius,omitempty" validate:"omitempty"`
+	DissolvedOxygenMgPerL   *float64 `json:"dissolvedOxygenMgPerL,omitempty" validate:"omitempty,gte=0"`
+	PhValue                 *float64 `json:"phValue,omitempty" validate:"omitempty"`
+	Nh4AmmoniaMgPerL        *float64 `json:"nh4AmmoniaMgPerL,omitempty" validate:"omitempty,gte=0"`
+	No2NitriteMgPerL        *float64 `json:"no2NitriteMgPerL,omitempty" validate:"omitempty,gte=0"`
+	AlkalinityMgPerL        *float64 `json:"alkalinityMgPerL,omitempty" validate:"omitempty,gte=0"`
 }
 
 // CreateTankResponse outlines what is returned to the frontend mobile client
 type CreateTankResponse struct {
-	Tank           store.Tank                     `json:"tank"`
+	Tank           store.Tank                      `json:"tank"`
 	InitialMetrics *store.TankInitialHusbandryData `json:"initialMetrics,omitempty"`
 }
 
@@ -44,6 +42,14 @@ type UpdateTankRequest struct {
 	TankName           *string             `json:"tankName,omitempty" validate:"omitempty,max=100"`
 	Strain             *store.ShrimpStrain `json:"strain,omitempty" validate:"omitempty,oneof=sis-1 sis-2 sis-3 sis-4"`
 	SalinityPercentage *float64            `json:"salinityPercentage,omitempty" validate:"omitempty,gte=0"`
+}
+
+// GetAquacultureOverviewRequest handles analytics parameters configurations
+type GetAquacultureOverviewRequest struct {
+	RangeStart  time.Time `json:"rangeStart" validate:"required,pastorpresent"`
+	RangeEnd    time.Time `json:"rangeEnd" validate:"required,pastorpresent"`
+	HourlyView  bool      `json:"hourlyView"`
+	FeedingInfo bool      `json:"feedingInfo"`
 }
 
 // createTankHandler Instantiates a fresh tank tracking asset entry
@@ -60,7 +66,7 @@ type UpdateTankRequest struct {
 //	@Failure		500		{object}	EnvelopeErrorResponse								"Internal runtime exceptions, storage query pipeline timeouts, or transaction execution failure"
 //	@Router			/v1/tanks [post]
 func (app *application) createTankHandler(w http.ResponseWriter, r *http.Request) {
-	 user := app.getUserFromContext(r)
+	user := app.getUserFromContext(r)
 
 	var payload CreateTankRequest
 	if err := readJSON(w, r, &payload); err != nil {
@@ -87,17 +93,17 @@ func (app *application) createTankHandler(w http.ResponseWriter, r *http.Request
 	tankCreation.Tank.UserId = user.Id // Link the tank to the creator's user ID for ownership tracking
 
 	// 3. Conditionally initialize the nested metrics if present in request payload
-    if payload.InitialHusbandryData != nil {
-        tankCreation.TankInitialHusbandryData = &store.TankInitialHusbandryData{
-            ObservationTimestamp:    time.Now(), // Captures the exact creation timeline marker
-            WaterTemperatureCelsius: payload.InitialHusbandryData.WaterTemperatureCelsius,
-            DissolvedOxygenMgPerL:   payload.InitialHusbandryData.DissolvedOxygenMgPerL,
-            PhValue:                 payload.InitialHusbandryData.PhValue,
-            Nh4AmmoniaMgPerL:        payload.InitialHusbandryData.Nh4AmmoniaMgPerL,
-            No2NitriteMgPerL:        payload.InitialHusbandryData.No2NitriteMgPerL,
-            AlkalinityMgPerL:        payload.InitialHusbandryData.AlkalinityMgPerL,
-        }
-    }
+	if payload.InitialHusbandryData != nil {
+		tankCreation.TankInitialHusbandryData = &store.TankInitialHusbandryData{
+			ObservationTimestamp:    time.Now(), // Captures the exact creation timeline marker
+			WaterTemperatureCelsius: payload.InitialHusbandryData.WaterTemperatureCelsius,
+			DissolvedOxygenMgPerL:   payload.InitialHusbandryData.DissolvedOxygenMgPerL,
+			PhValue:                 payload.InitialHusbandryData.PhValue,
+			Nh4AmmoniaMgPerL:        payload.InitialHusbandryData.Nh4AmmoniaMgPerL,
+			No2NitriteMgPerL:        payload.InitialHusbandryData.No2NitriteMgPerL,
+			AlkalinityMgPerL:        payload.InitialHusbandryData.AlkalinityMgPerL,
+		}
+	}
 
 	// 4. Pass the newly composed structural fields down into the transactional database layer method
 	if err := app.store.Tanks.CreateWithInitialHusbandryData(r.Context(), &tankCreation); err != nil {
@@ -119,8 +125,6 @@ func (app *application) createTankHandler(w http.ResponseWriter, r *http.Request
 	}
 }
 
-
-
 // deleteTankHandler Purges a specific tank asset tracking entry completely from the system
 //
 //	@Summary		Delete an owned shrimp tank
@@ -128,12 +132,12 @@ func (app *application) createTankHandler(w http.ResponseWriter, r *http.Request
 //	@Tags			Tanks
 //	@Accept			json
 //	@Produce		json
-//	@Param			id	path		int72												true	"The database primary key increment sequence assigned to the target tank"
-//	@Success		200	{object}	EnvelopeSuccessResponse{data=string}				"Tank and associated records deleted successfully"
-//	@Failure		400	{object}	EnvelopeErrorResponse								"Invalid URL path parameter conversion format"
-//	@Failure		401	{object}	EnvelopeErrorResponse								"Missing, invalid, or expired session signature authorization credentials"
-//	@Failure		404	{object}	EnvelopeErrorResponse								"Target asset not found or access permission restriction violation"
-//	@Failure		500	{object}	EnvelopeErrorResponse								"Internal backend, resource lock timeout, or storage layer exceptions"
+//	@Param			id	path		int64									true	"The database primary key increment sequence assigned to the target tank"
+//	@Success		200	{object}	EnvelopeSuccessResponse{data=string}	"Tank and associated records deleted successfully"
+//	@Failure		400	{object}	EnvelopeErrorResponse					"Invalid URL path parameter conversion format"
+//	@Failure		401	{object}	EnvelopeErrorResponse					"Missing, invalid, or expired session signature authorization credentials"
+//	@Failure		404	{object}	EnvelopeErrorResponse					"Target asset not found or access permission restriction violation"
+//	@Failure		500	{object}	EnvelopeErrorResponse					"Internal backend, resource lock timeout, or storage layer exceptions"
 //	@Router			/v1/tanks/{id} [delete]
 func (app *application) deleteTankHandler(w http.ResponseWriter, r *http.Request) {
 	user := app.getUserFromContext(r)
@@ -167,9 +171,6 @@ func (app *application) deleteTankHandler(w http.ResponseWriter, r *http.Request
 	}
 }
 
-
-
-
 // getUserTanksHandler Retrieves an array profile of all tanks including nested historical logging records
 //
 //	@Summary		Get user tanks with historical logs
@@ -199,8 +200,6 @@ func (app *application) getAllUserTanksHandler(w http.ResponseWriter, r *http.Re
 	}
 }
 
-
-
 // getTankByIdHandler Compiles an inclusive asset tracking profile map for a singular target tank id
 //
 //	@Summary		Get details for a specific tank
@@ -208,12 +207,12 @@ func (app *application) getAllUserTanksHandler(w http.ResponseWriter, r *http.Re
 //	@Tags			Tanks
 //	@Accept			json
 //	@Produce		json
-//	@Param			id	path		int64												true	"The database primary key increment sequence assigned to the target tank"
+//	@Param			id	path		int64															true	"The database primary key increment sequence assigned to the target tank"
 //	@Success		200	{object}	EnvelopeSuccessResponse{data=store.TankWithHusbandryHistory}	"Tank record data structure profile compiled successfully"
-//	@Failure		400	{object}	EnvelopeErrorResponse								"Malformed URL path conversion parameters"
-//	@Failure		401	{object}	EnvelopeErrorResponse								"Missing, invalid, or expired session authentication context"
-//	@Failure		404	{object}	EnvelopeErrorResponse								"Target asset profile not found or permission restriction breach"
-//	@Failure		500	{object}	EnvelopeErrorResponse								"Internal backend, resource pool lock, or storage transaction exceptions"
+//	@Failure		400	{object}	EnvelopeErrorResponse											"Malformed URL path conversion parameters"
+//	@Failure		401	{object}	EnvelopeErrorResponse											"Missing, invalid, or expired session authentication context"
+//	@Failure		404	{object}	EnvelopeErrorResponse											"Target asset profile not found or permission restriction breach"
+//	@Failure		500	{object}	EnvelopeErrorResponse											"Internal backend, resource pool lock, or storage transaction exceptions"
 //	@Router			/v1/tanks/{id} [get]
 func (app *application) getTankByIdHandler(w http.ResponseWriter, r *http.Request) {
 	user := app.getUserFromContext(r)
@@ -247,7 +246,6 @@ func (app *application) getTankByIdHandler(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-
 // updateTankHandler Modifies mutable properties of an owned tank tracking asset entry
 //
 //	@Summary		Update an owned tank's attributes
@@ -255,13 +253,13 @@ func (app *application) getTankByIdHandler(w http.ResponseWriter, r *http.Reques
 //	@Tags			Tanks
 //	@Accept			json
 //	@Produce		json
-//	@Param			id		path		int64												true	"The database primary key increment sequence assigned to the target tank"
-//	@Param			payload	body		UpdateTankRequest									true	"JSON body containing mutable fields allowed for partial modifications"
-//	@Success		200		{object}	EnvelopeSuccessResponse{data=store.Tank}			"Tank asset record updated successfully"
-//	@Failure		400		{object}	EnvelopeErrorResponse								"Malformed request JSON payload or validation constraint violation"
-//	@Failure		401		{object}	EnvelopeErrorResponse								"Missing or expired session authentication context tokens"
-//	@Failure		404		{object}	EnvelopeErrorResponse								"Target asset profile not found or multi-tenancy access breach"
-//	@Failure		500		{object}	EnvelopeErrorResponse								"Internal backend, resource pool exhaustion, or storage pipeline exceptions"
+//	@Param			id		path		int64										true	"The database primary key increment sequence assigned to the target tank"
+//	@Param			payload	body		UpdateTankRequest							true	"JSON body containing mutable fields allowed for partial modifications"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=store.Tank}	"Tank asset record updated successfully"
+//	@Failure		400		{object}	EnvelopeErrorResponse						"Malformed request JSON payload or validation constraint violation"
+//	@Failure		401		{object}	EnvelopeErrorResponse						"Missing or expired session authentication context tokens"
+//	@Failure		404		{object}	EnvelopeErrorResponse						"Target asset profile not found or multi-tenancy access breach"
+//	@Failure		500		{object}	EnvelopeErrorResponse						"Internal backend, resource pool exhaustion, or storage pipeline exceptions"
 //	@Router			/v1/tanks/{id} [patch]
 func (app *application) updateTankHandler(w http.ResponseWriter, r *http.Request) {
 	user := app.getUserFromContext(r)
@@ -333,149 +331,6 @@ func (app *application) updateTankHandler(w http.ResponseWriter, r *http.Request
 		app.internalServerError(w, r, wrappedErr)
 	}
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 // type CreateTankRequestPayload struct {
 //     TankName                string   `json:"tankName" validate:"required,max=100"`
@@ -584,7 +439,6 @@ func (app *application) updateTankHandler(w http.ResponseWriter, r *http.Request
 //     }
 // }
 
-
 // // ListTanksHandler Retrieves all registered aqua culture containment perimeters
 // //
 // //  @Summary        List all tanks
@@ -640,3 +494,73 @@ func (app *application) updateTankHandler(w http.ResponseWriter, r *http.Request
 //         app.internalServerError(w, r, wrappedErr)
 //     }
 // }
+
+// getAquacultureOverviewHandler compiles telemetry metrics, water parameters, and nutritional inputs
+//
+//	@Summary		Get tank aquaculture analytical metrics overview
+//	@Description	Returns days since creation, current average body weight, and an aggregated timeline list (daily or hourly metrics) matching optional filter triggers.
+//	@Tags			Tanks
+//	@Accept			json
+//	@Produce		json
+//	@Param			tankId	path		int64													true	"Target tank identifier primary key"
+//	@Param			payload	body		GetAquacultureOverviewRequest							true	"JSON analytical parameters filters"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=store.TankAnalyticsReport}	"Telemetry statistics matrix compiled successfully"
+//	@Failure		400		{object}	EnvelopeErrorResponse									"Invalid dates format, future data blocks, or chronological range inversions"
+//	@Failure		404		{object}	EnvelopeErrorResponse									"Target tank asset profile not found or multi-tenancy isolation breach"
+//	@Failure		500		{object}	EnvelopeErrorResponse									"Internal database aggregation query pipeline failure"
+//	@Router			/v1/tanks/aquaculture-overview/{tankId} [post]
+func (app *application) getAquacultureOverviewHandler(w http.ResponseWriter, r *http.Request) {
+	user := app.getUserFromContext(r)
+
+	// Since we are looking up data for a tank, let's look for a tankId.
+	// We can check query parameters or request headers if it's sent as a contextual filter parameter.
+	// For this setup, we will extract it from a query string param (e.g., /tanks/aquaculture-overview?tankId=42)
+	tankIdParam := chi.URLParam(r, "tankId")
+	tankId, err := strconv.ParseInt(tankIdParam, 10, 64)
+	if err != nil || tankId < 1 {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid tank ID parameter format"))
+		return
+	}
+
+	var payload GetAquacultureOverviewRequest
+	if err := readJSON(w, r, &payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("malformed JSON structural footprint: %w", err))
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("validation constraint layout rules breach: %w", err))
+		return
+	}
+
+	start := payload.RangeStart
+	end := payload.RangeEnd
+
+	// If hourlyView is true, overwrite the start to match hour 0 of the end date range parameter
+	if payload.HourlyView {
+		start = time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, end.Location())
+		end = time.Date(end.Year(), end.Month(), end.Day(), 23, 59, 59, 999999999, end.Location())
+	} else {
+		if end.Before(start) {
+			app.badRequestResponse(w, r, fmt.Errorf("chronological logic violation: rangeEnd cannot occur before rangeStart"))
+			return
+		}
+	}
+
+	// Fetch telemetry statistics from storage layer repository (verifies user isolation tenancy)
+	report, err := app.store.EstimatedHarvests.GetTankAquacultureOverView(r.Context(), tankId, user.Id, start, end, payload.HourlyView, payload.FeedingInfo)
+	if err != nil {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			wrappedErr := fmt.Errorf("tank with ID %d not found or the user is not the owner: %w", tankId, err)
+			app.notFoundResponse(w, r, wrappedErr)
+		default:
+			app.internalServerError(w, r, fmt.Errorf("failed accumulating aquaculture overview metrics: %w", err))
+		}
+		return
+	}
+
+	if err := app.jsonResponse(w, http.StatusOK, "Analytics telemetry metrics compiled successfully", report); err != nil {
+		app.internalServerError(w, r, err)
+	}
+}

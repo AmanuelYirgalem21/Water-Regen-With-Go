@@ -57,7 +57,7 @@ type HusbandryData struct {
 func (s *HusbandryStore) CreateHusbandryRecord(ctx context.Context, h *HusbandryData) error {
 	// Utilizes your existing layout transaction manager helper function
 	return withTx(s.db, ctx, func(tx *sql.Tx) error {
-		
+
 		// 1. Insert the parent water quality metrics telemetry anchor row
 		parentQuery := `
 			INSERT INTO husbandry_data (

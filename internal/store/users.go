@@ -248,7 +248,6 @@ func (s *UserStore) ResetPassword(ctx context.Context, id int64, newPasswordHash
 	return nil
 }
 
-
 // CreateOAuthBaseUser provisions a fresh user profile in the system with an initial 'pending' state.
 func (s *UserStore) CreateOAuthBaseUser(ctx context.Context, user *User) error {
 	query := `

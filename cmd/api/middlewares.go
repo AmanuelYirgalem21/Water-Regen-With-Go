@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"github.com/waterregen/backend/internal/store"
 
+	"github.com/waterregen/backend/internal/store"
 )
 
 // 1. DEFINE A TYPE-SAFE CONTEXT KEY
@@ -80,12 +80,11 @@ func (app *application) AuthTokenMiddleware(next http.Handler) http.Handler {
 
 		// 8. PERSIST ACCESSIBLE STATE VIA CONTEXT HOOKS DOWN-STREAM
 		ctx := context.WithValue(r.Context(), userCtxKey, user)
-		
+
 		// Hand the request to the next designated routing handler block securely
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
-
 
 // RequireRole guards an endpoint by matching the authenticated context user against a white-list of allowed roles
 func (app *application) RequireRole(allowedRoles ...string) func(http.Handler) http.Handler {

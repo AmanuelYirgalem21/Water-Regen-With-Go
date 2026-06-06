@@ -4,11 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 	"strconv"
+	"time"
 
-	"github.com/waterregen/backend/internal/store"
 	"github.com/go-chi/chi/v5"
+	"github.com/waterregen/backend/internal/store"
 )
 
 // InboundFeedItem enforces complete pairs at the individual array item scope
@@ -52,13 +52,13 @@ type AddHusbandryLogRequest struct {
 //	@Failure		400		{object}	EnvelopeErrorResponse								"Malformed JSON syntax layouts or missing dependent inner properties"
 //	@Failure		404		{object}	EnvelopeErrorResponse								"Target tank asset not found or access privilege context violation"
 //	@Failure		500		{object}	EnvelopeErrorResponse								"Internal backend repository processing error pipelines"
-//	@Router			/v1/tanks/{tankId}/husbandry [post]
+//	@Router			/v1/husbandry/{tankId} [post]
 func (app *application) addHusbandryRecordHandler(w http.ResponseWriter, r *http.Request) {
 	user := app.getUserFromContext(r)
-	
+
 	// Read URL parameter using your structural context extraction utility method
-	idParam := chi.URLParam(r, "id")
-	tankId, err := strconv.ParseInt(idParam, 10, 64)
+	tankIdParam := chi.URLParam(r, "tankId")
+	tankId, err := strconv.ParseInt(tankIdParam, 10, 64)
 	if err != nil || tankId < 1 {
 		app.badRequestResponse(w, r, fmt.Errorf("invalid tank ID parameter format"))
 		return
@@ -135,4 +135,3 @@ func (app *application) addHusbandryRecordHandler(w http.ResponseWriter, r *http
 		app.internalServerError(w, r, err)
 	}
 }
-

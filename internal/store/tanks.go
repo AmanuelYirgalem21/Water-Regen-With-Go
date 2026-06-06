@@ -1,20 +1,18 @@
 package store
 
 import (
-	"database/sql"
-	"time"
 	"context"
-	"fmt"
+	"database/sql"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/lib/pq"
-
 )
 
 type TankStore struct {
 	db *sql.DB
 }
-
 
 // ShrimpStrain defines a type-safe wrapper for your PostgreSQL enum type
 type ShrimpStrain string
@@ -41,37 +39,35 @@ type Tank struct {
 
 // TankInitialHusbandryData defines the input structure for optional startup water quality parameters
 type TankInitialHusbandryData struct {
-	Id                        int64     `json:"id"`
-	ObservationTimestamp      time.Time `json:"observationTimestamp"` // Time of measurement (past/present)
-	WaterTemperatureCelsius *float64 `json:"waterTemperatureCelsius"`
-	DissolvedOxygenMgPerL   *float64 `json:"dissolvedOxygenMgPerL"`
-	PhValue                 *float64 `json:"phValue"`
-	Nh4AmmoniaMgPerL        *float64 `json:"nh4AmmoniaMgPerL"`
-	No2NitriteMgPerL        *float64 `json:"no2NitriteMgPerL"`
-	AlkalinityMgPerL        *float64 `json:"alkalinityMgPerL"`
-	CreatedAt                 time.Time `json:"createdAt"`
-	UpdatedAt                 time.Time `json:"updatedAt"`
-
+	Id                      int64     `json:"id"`
+	ObservationTimestamp    time.Time `json:"observationTimestamp"` // Time of measurement (past/present)
+	WaterTemperatureCelsius *float64  `json:"waterTemperatureCelsius"`
+	DissolvedOxygenMgPerL   *float64  `json:"dissolvedOxygenMgPerL"`
+	PhValue                 *float64  `json:"phValue"`
+	Nh4AmmoniaMgPerL        *float64  `json:"nh4AmmoniaMgPerL"`
+	No2NitriteMgPerL        *float64  `json:"no2NitriteMgPerL"`
+	AlkalinityMgPerL        *float64  `json:"alkalinityMgPerL"`
+	CreatedAt               time.Time `json:"createdAt"`
+	UpdatedAt               time.Time `json:"updatedAt"`
 }
 
 // TankAtCreation leverages struct embedding to group both models into a single transaction payload
 type TankAtCreation struct {
-	Tank                               // Promotes all base fields up into this struct scope level cleanly
-	TankInitialHusbandryData 			*TankInitialHusbandryData `json:"initialMetrics,omitempty"`
+	Tank                                               // Promotes all base fields up into this struct scope level cleanly
+	TankInitialHusbandryData *TankInitialHusbandryData `json:"initialMetrics,omitempty"`
 }
 
 // TankWithHusbandryHistory represents a comprehensive asset profile containing its full history
 type TankWithHusbandryHistory struct {
-	Tank                                           // Promotes all core fields (Id, TankCode, TankName, etc.)
+	Tank                                         // Promotes all core fields (Id, TankCode, TankName, etc.)
 	HusbandryHistory []*TankInitialHusbandryData `json:"husbandryHistory"`
 }
-
 
 // CreateWithInitialHusbandryData inserts a new tank and its optional initial husbandry data inside an atomic transaction block
 func (s *TankStore) CreateWithInitialHusbandryData(ctx context.Context, tc *TankAtCreation) error {
 	// Utilize your existing helper function to automatically handle Begin, Rollback, and Commit
 	return withTx(s.db, ctx, func(tx *sql.Tx) error {
-		
+
 		// 1. Inject the foundational Tank asset record tracking secure user ownership
 		tankQuery := `
 			INSERT INTO tanks (tank_name, strain, avg_body_weight_at_stocking_grams, number_stocked_pcs, salinity_percentage, user_id)
@@ -87,7 +83,7 @@ func (s *TankStore) CreateWithInitialHusbandryData(ctx context.Context, tc *Tank
 			tc.Tank.SalinityPercentage,
 			tc.Tank.UserId,
 		).Scan(&tc.Tank.Id, &tc.Tank.TankCode, &tc.Tank.CreatedAt, &tc.Tank.UpdatedAt)
-		
+
 		if err != nil {
 			return err
 		}
@@ -117,7 +113,7 @@ func (s *TankStore) CreateWithInitialHusbandryData(ctx context.Context, tc *Tank
 				tc.TankInitialHusbandryData.AlkalinityMgPerL,
 				isCleanedDefault,
 			).Scan(&tc.TankInitialHusbandryData.Id, &tc.TankInitialHusbandryData.CreatedAt, &tc.TankInitialHusbandryData.UpdatedAt)
-			
+
 			if err != nil {
 				return err
 			}
@@ -127,9 +123,6 @@ func (s *TankStore) CreateWithInitialHusbandryData(ctx context.Context, tc *Tank
 		return nil
 	})
 }
-
-
-
 
 // Delete enforces user ownership protection parameters directly inside the SQL query execution layer
 func (s *TankStore) DeleteTank(ctx context.Context, tankId int64, userId int64) error {
@@ -159,8 +152,6 @@ func (s *TankStore) DeleteTank(ctx context.Context, tankId int64, userId int64) 
 
 	return nil
 }
-
-
 
 // GetUserTanksWithHistory fetches all tanks for a user alongside every associated husbandry record
 func (s *TankStore) GetUserTanksWithHistory(ctx context.Context, userId int64) ([]*TankWithHusbandryHistory, error) {
@@ -271,9 +262,6 @@ func (s *TankStore) GetUserTanksWithHistory(ctx context.Context, userId int64) (
 	return tankList, nil
 }
 
-
-
-
 // GetByTankAndUserId fetches a single tank profile alongside its entire chronological logging ledger
 func (s *TankStore) GetByTankAndUserId(ctx context.Context, tankId int64, userId int64) (*TankWithHusbandryHistory, error) {
 	// 1. Fetch the core tank asset metadata
@@ -353,9 +341,6 @@ func (s *TankStore) GetByTankAndUserId(ctx context.Context, tankId int64, userId
 	return &th, nil
 }
 
-
-
-
 // Update targets and alters only the mutable asset properties allowed by the business rules
 func (s *TankStore) UpdateTank(ctx context.Context, t *Tank) error {
 	query := `
@@ -386,122 +371,10 @@ func (s *TankStore) UpdateTank(ctx context.Context, t *Tank) error {
 	return nil
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // func (s *TankStore) CreateTank(ctx context.Context, tank *Tank) error {
 //     query := `
 //         INSERT INTO tanks (
-//             tank_name, strain, avg_body_weight_at_stocking, number_stocked, 
+//             tank_name, strain, avg_body_weight_at_stocking, number_stocked,
 //             water_temperature, salinity, dissolved_oxygen, ph, nh4_ammonia, no2_nitrite, alkalinity
 //         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 //         RETURNING id, created_at, updated_at;
@@ -537,8 +410,8 @@ func (s *TankStore) UpdateTank(ctx context.Context, t *Tank) error {
 
 // func (s *TankStore) GetAllTanks(ctx context.Context) ([]*Tank, error) {
 // 	query := `
-//         SELECT 
-//             id, tank_name, strain, avg_body_weight_at_stocking, number_stocked, 
+//         SELECT
+//             id, tank_name, strain, avg_body_weight_at_stocking, number_stocked,
 //             water_temperature, salinity, dissolved_oxygen, ph, nh4_ammonia, no2_nitrite, alkalinity,
 //             created_at, updated_at
 //         FROM tanks

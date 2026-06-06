@@ -780,46 +780,44 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 //	@Failure		500	{object}	EnvelopeErrorResponse	"State generation failure"
 //	@Router			/v1/auth/google/login [get]
 func (app *application) googleLoginHandler(w http.ResponseWriter, r *http.Request) {
-    // 1. GENERATE SECURE STATE USING YOUR EXISTING UTILITY
-    stateToken, err := generateRandomTokenString()
-    if err != nil {
-        wrappedErr := fmt.Errorf("failed generating cryptographically secure state token: %w", err)
-        app.internalServerError(w, r, wrappedErr)
-        return
-    }
+	// 1. GENERATE SECURE STATE USING YOUR EXISTING UTILITY
+	stateToken, err := generateRandomTokenString()
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed generating cryptographically secure state token: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
 
-    // NEW: SAVE THE STATE IN A SECURE, SHORT-LIVED COOKIE BEFORE REDIRECTING
-    http.SetCookie(w, &http.Cookie{
-        Name:     "oauth_state",
-        Value:    stateToken,
-        Path:     "/",
-        MaxAge:   600,            // 10 minutes is plenty of time to log in
-        HttpOnly: true,           // Crucial: Frontend JavaScript cannot steal this cookie
-        Secure:   true,           // In production, cookie only travels over HTTPS
-        SameSite: http.SameSiteLaxMode, // Protects cookie tracking context
-    })
+	// NEW: SAVE THE STATE IN A SECURE, SHORT-LIVED COOKIE BEFORE REDIRECTING
+	http.SetCookie(w, &http.Cookie{
+		Name:     "oauth_state",
+		Value:    stateToken,
+		Path:     "/",
+		MaxAge:   600,                  // 10 minutes is plenty of time to log in
+		HttpOnly: true,                 // Crucial: Frontend JavaScript cannot steal this cookie
+		Secure:   true,                 // In production, cookie only travels over HTTPS
+		SameSite: http.SameSiteLaxMode, // Protects cookie tracking context
+	})
 
-    // 2. CONSTRUCT THE OUTBOUND URL USING YOUR CFG STRUCTURE
-    googleAuthBaseURL := "https://accounts.google.com/o/oauth2/v2/auth"
+	// 2. CONSTRUCT THE OUTBOUND URL USING YOUR CFG STRUCTURE
+	googleAuthBaseURL := "https://accounts.google.com/o/oauth2/v2/auth"
 
-    params := url.Values{}
-    params.Set("client_id", app.config.oauth.google.clientID)
-    params.Set("redirect_uri", app.config.oauth.google.redirectURL)
-    params.Set("response_type", "code")
-    params.Set("scope", "openid profile email")
-    params.Set("state", stateToken) // Google will return this exact string back to us
-    params.Set("access_type", "offline")
-    params.Set("prompt", "select_account") 
+	params := url.Values{}
+	params.Set("client_id", app.config.oauth.google.clientID)
+	params.Set("redirect_uri", app.config.oauth.google.redirectURL)
+	params.Set("response_type", "code")
+	params.Set("scope", "openid profile email")
+	params.Set("state", stateToken) // Google will return this exact string back to us
+	params.Set("access_type", "offline")
+	params.Set("prompt", "select_account")
 
-    finalRedirectURL := fmt.Sprintf("%s?%s", googleAuthBaseURL, params.Encode())
+	finalRedirectURL := fmt.Sprintf("%s?%s", googleAuthBaseURL, params.Encode())
 
-    app.logger.Infow("initiating google oauth redirect", "state", stateToken)
+	app.logger.Infow("initiating google oauth redirect", "state", stateToken)
 
-    // 3. EXECUTE REDIRECT
-    http.Redirect(w, r, finalRedirectURL, http.StatusTemporaryRedirect)
+	// 3. EXECUTE REDIRECT
+	http.Redirect(w, r, finalRedirectURL, http.StatusTemporaryRedirect)
 }
-
-
 
 // googleCallbackHandler godoc
 //
@@ -845,30 +843,30 @@ func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	// 2. CRYPTOGRAPHIC STATE VALIDATION (No longer optional!)
-    // Retrieve the original state token we saved in the user's browser cookie
-    stateCookie, err := r.Cookie("oauth_state")
-    if err != nil {
-        app.badRequestResponse(w, r, errors.New("missing or expired security state cookie"))
-        return
-    }
+	// Retrieve the original state token we saved in the user's browser cookie
+	stateCookie, err := r.Cookie("oauth_state")
+	if err != nil {
+		app.badRequestResponse(w, r, errors.New("missing or expired security state cookie"))
+		return
+	}
 
-    // Strict check: Does the state from Google match the cookie?
-    if stateReceived == "" || stateReceived != stateCookie.Value {
-        app.badRequestResponse(w, r, errors.New("unauthorized security state mismatch: possible CSRF fraud detected"))
-        return
-    }
+	// Strict check: Does the state from Google match the cookie?
+	if stateReceived == "" || stateReceived != stateCookie.Value {
+		app.badRequestResponse(w, r, errors.New("unauthorized security state mismatch: possible CSRF fraud detected"))
+		return
+	}
 
-    // 3. STATE CLEANUP
-    // Delete the state cookie instantly since it has served its security purpose
-    http.SetCookie(w, &http.Cookie{
-        Name:     "oauth_state",
-        Path:     "/",
-        MaxAge:   -1, // -1 tells the browser to wipe it from memory immediately
-        HttpOnly: true,
-        Secure:   true,
-    })
+	// 3. STATE CLEANUP
+	// Delete the state cookie instantly since it has served its security purpose
+	http.SetCookie(w, &http.Cookie{
+		Name:     "oauth_state",
+		Path:     "/",
+		MaxAge:   -1, // -1 tells the browser to wipe it from memory immediately
+		HttpOnly: true,
+		Secure:   true,
+	})
 
-    app.logger.Infow("google oauth security check passed, proceeding to token exchange", "code", code)
+	app.logger.Infow("google oauth security check passed, proceeding to token exchange", "code", code)
 
 	// 4. EXCHANGE THE AUTHORIZATION CODE FOR GOOGLE ACCESS TOKENS
 	tokenURL := "https://oauth2.googleapis.com/token"
@@ -937,37 +935,37 @@ func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Req
 
 	var finalUserID int64
 
-    // CONDITION A: BRAND NEW VISITOR (Google account doesn't exist in our DB yet)
-    if errors.Is(err, store.ErrNotFound) {
-        // 1. Initialize the structs with required business parameters
-        newUser := &store.User{
-            Status: "pending", // System baseline default status
-        }
-        
-        newOAuthMapping := &store.UserOAuthAccount{
-            Provider:           "google",
-            ProviderUserId:     googleUser.Sub,
-            LinkedDuringSignup: true, // Permanently lock the link down
-        }
+	// CONDITION A: BRAND NEW VISITOR (Google account doesn't exist in our DB yet)
+	if errors.Is(err, store.ErrNotFound) {
+		// 1. Initialize the structs with required business parameters
+		newUser := &store.User{
+			Status: "pending", // System baseline default status
+		}
 
-        // 2. Fire the encapsulated store transaction routine 
-        err = app.store.OAuth.RegisterNewOAuthUser(ctx, newUser, newOAuthMapping)
-        if err != nil {
-            wrappedErr := fmt.Errorf("transaction pipeline failed executing profile initialization routines: %w", err)
-            app.internalServerError(w, r, wrappedErr)
-            return
-        }
+		newOAuthMapping := &store.UserOAuthAccount{
+			Provider:           "google",
+			ProviderUserId:     googleUser.Sub,
+			LinkedDuringSignup: true, // Permanently lock the link down
+		}
 
-        // Capture the generated id populated by your RETURNING id database query
-        finalUserID = newUser.Id
+		// 2. Fire the encapsulated store transaction routine
+		err = app.store.OAuth.RegisterNewOAuthUser(ctx, newUser, newOAuthMapping)
+		if err != nil {
+			wrappedErr := fmt.Errorf("transaction pipeline failed executing profile initialization routines: %w", err)
+			app.internalServerError(w, r, wrappedErr)
+			return
+		}
 
-        app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserID)
+		// Capture the generated id populated by your RETURNING id database query
+		finalUserID = newUser.Id
 
-        // 3. Redirect to frontend traditional profile-completion step
-        redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
-        http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
-        return
-    }
+		app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserID)
+
+		// 3. Redirect to frontend traditional profile-completion step
+		redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
+		http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
+		return
+	}
 
 	// Extract details if the tracking row already existed
 	finalUserID = oauthAccount.UserId

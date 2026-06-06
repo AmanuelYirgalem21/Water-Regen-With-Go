@@ -122,15 +122,16 @@ func (app *application) mount() http.Handler {
 		})
 
 		// 1. ISOLATED ROUTE GROUP FOR TANKS RESOURCE PERIMETER
-        r.Route("/tanks", func(r chi.Router) {
-            r.Use(app.AuthTokenMiddleware)            
-            r.Use(app.RequireRole("normal_user"))
-            r.Post("/", app.createTankHandler)
+		r.Route("/tanks", func(r chi.Router) {
+			r.Use(app.AuthTokenMiddleware)
+			r.Use(app.RequireRole("normal_user"))
+			r.Post("/", app.createTankHandler)
 			r.Delete("/{id}", app.deleteTankHandler)
 			r.Get("/", app.getAllUserTanksHandler)
 			r.Get("/{id}", app.getTankByIdHandler)
 			r.Patch("/{id}", app.updateTankHandler)
-        })
+			r.Post("/aquaculture-overview/{tankId}", app.getAquacultureOverviewHandler)
+		})
 
 		r.Route("/husbandry", func(r chi.Router) {
 			r.Use(app.AuthTokenMiddleware)
@@ -138,16 +139,14 @@ func (app *application) mount() http.Handler {
 			r.Post("/{id}", app.addHusbandryRecordHandler)
 		})
 
-
 		r.Route("/estimated-harvests", func(r chi.Router) {
-            r.Use(app.AuthTokenMiddleware)
-            r.Use(app.RequireRole("normal_user"))
-            
-            r.Post("/{tankId}", app.createEstimatedHarvestHandler)
-			r.Post("/{tankId}/summary", app.getHarvestDataHandler)
-        })
+			r.Use(app.AuthTokenMiddleware)
+			r.Use(app.RequireRole("normal_user"))
 
-	
+			r.Post("/{tankId}", app.createEstimatedHarvestHandler)
+			r.Post("/{tankId}/summary", app.getHarvestDataHandler)
+		})
+
 	})
 	return r
 }

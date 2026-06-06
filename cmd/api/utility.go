@@ -81,7 +81,6 @@ func MatchesPassword(plaintextPassword, hashedEntry string) bool {
 	return err == nil
 }
 
-
 func (app *application) getUserFromContext(r *http.Request) *store.User {
 	user, ok := r.Context().Value(userCtxKey).(*store.User)
 	if !ok {

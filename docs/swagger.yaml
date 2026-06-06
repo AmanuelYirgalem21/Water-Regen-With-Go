@@ -1,5 +1,40 @@
 basePath: /v1
 definitions:
+  cmd_api.AddHusbandryLogRequest:
+    properties:
+      alkalinityMgPerL:
+        minimum: 0
+        type: number
+      dissolvedOxygenMgPerL:
+        minimum: 0
+        type: number
+      feeds:
+        description: The "dive" tag targets and executes the inner validation rules
+          on every object in the collection slice
+        items:
+          $ref: '#/definitions/cmd_api.InboundFeedItem'
+        type: array
+      isCleaned:
+        type: boolean
+      nh4AmmoniaMgPerL:
+        minimum: 0
+        type: number
+      no2NitriteMgPerL:
+        minimum: 0
+        type: number
+      observationTimestamp:
+        type: string
+      phValue:
+        type: number
+      supplements:
+        items:
+          $ref: '#/definitions/cmd_api.InboundSupplementItem'
+        type: array
+      waterTemperatureCelsius:
+        type: number
+    required:
+    - observationTimestamp
+    type: object
   cmd_api.CompleteProfileRequestPayload:
     properties:
       id:
@@ -29,6 +64,72 @@ definitions:
         description: Will be 'complete'
         type: string
     type: object
+  cmd_api.CreateEstimatedHarvestRequest:
+    properties:
+      avgBodyWeightGrams:
+        type: number
+      fcr:
+        type: number
+      feedAddedKg:
+        minimum: 0
+        type: number
+      lastWeekShrimpWeightKg:
+        minimum: 0
+        type: number
+      rangeEnd:
+        type: string
+      rangeStart:
+        description: |-
+          1. Raw Date and Time string inputs passed from frontend pickers
+          Expects standard ISO strings or custom tracking arrays
+        type: string
+    required:
+    - avgBodyWeightGrams
+    - fcr
+    - feedAddedKg
+    - lastWeekShrimpWeightKg
+    - rangeEnd
+    - rangeStart
+    type: object
+  cmd_api.CreateTankRequest:
+    properties:
+      avgBodyWeightAtStockingGrams:
+        type: number
+      initialMetrics:
+        allOf:
+        - $ref: '#/definitions/cmd_api.InitialHusbandryDataRequest'
+        description: Optional initial metrics nested payload configuration
+      numberStockedPcs:
+        minimum: 0
+        type: integer
+      salinityPercentage:
+        maximum: 100
+        minimum: 0
+        type: number
+      strain:
+        allOf:
+        - $ref: '#/definitions/github_com_waterregen_backend_internal_store.ShrimpStrain'
+        enum:
+        - sis-1
+        - sis-2
+        - sis-3
+        - sis-4
+      tankName:
+        maxLength: 100
+        type: string
+    required:
+    - avgBodyWeightAtStockingGrams
+    - numberStockedPcs
+    - strain
+    - tankName
+    type: object
+  cmd_api.CreateTankResponse:
+    properties:
+      initialMetrics:
+        $ref: '#/definitions/github_com_waterregen_backend_internal_store.TankInitialHusbandryData'
+      tank:
+        $ref: '#/definitions/github_com_waterregen_backend_internal_store.Tank'
+    type: object
   cmd_api.EnvelopeErrorResponse:
     properties:
       error:
@@ -39,6 +140,69 @@ definitions:
       data: {}
       message:
         type: string
+    type: object
+  cmd_api.GetAquacultureOverviewRequest:
+    properties:
+      feedingInfo:
+        type: boolean
+      hourlyView:
+        type: boolean
+      rangeEnd:
+        type: string
+      rangeStart:
+        type: string
+    required:
+    - rangeEnd
+    - rangeStart
+    type: object
+  cmd_api.GetHarvestDataRequest:
+    properties:
+      rangeEnd:
+        type: string
+      rangeStart:
+        type: string
+    required:
+    - rangeEnd
+    - rangeStart
+    type: object
+  cmd_api.InboundFeedItem:
+    properties:
+      feedAmountKg:
+        type: number
+      feedType:
+        type: string
+    required:
+    - feedAmountKg
+    - feedType
+    type: object
+  cmd_api.InboundSupplementItem:
+    properties:
+      supplementDosageGrams:
+        type: number
+      supplementName:
+        type: string
+    required:
+    - supplementDosageGrams
+    - supplementName
+    type: object
+  cmd_api.InitialHusbandryDataRequest:
+    properties:
+      alkalinityMgPerL:
+        minimum: 0
+        type: number
+      dissolvedOxygenMgPerL:
+        minimum: 0
+        type: number
+      nh4AmmoniaMgPerL:
+        minimum: 0
+        type: number
+      no2NitriteMgPerL:
+        minimum: 0
+        type: number
+      phValue:
+        type: number
+      waterTemperatureCelsius:
+        type: number
     type: object
   cmd_api.LoginRequestPayload:
     properties:
@@ -84,7 +248,7 @@ definitions:
   cmd_api.ResetPasswordRequestPayload:
     properties:
       password:
-        maxLength: 72
+        maxLength: 20
         minLength: 8
         type: string
       resetToken:
@@ -103,6 +267,23 @@ definitions:
   cmd_api.SendCodeResponse:
     properties:
       expiresAt:
+        type: string
+    type: object
+  cmd_api.UpdateTankRequest:
+    properties:
+      salinityPercentage:
+        minimum: 0
+        type: number
+      strain:
+        allOf:
+        - $ref: '#/definitions/github_com_waterregen_backend_internal_store.ShrimpStrain'
+        enum:
+        - sis-1
+        - sis-2
+        - sis-3
+        - sis-4
+      tankName:
+        maxLength: 100
         type: string
     type: object
   cmd_api.VerifyCodeRequestPayload:
@@ -125,6 +306,251 @@ definitions:
       userName:
         type: string
       userStatus:
+        type: string
+    type: object
+  github_com_waterregen_backend_internal_store.EstimatedHarvest:
+    properties:
+      avgBodyWeightGrams:
+        description: Entered by user
+        type: number
+      createdAt:
+        type: string
+      estimatedCountPcs:
+        description: Computation result output
+        type: integer
+      estimatedHarvestKg:
+        description: Computation result output
+        type: number
+      fcr:
+        description: Single decimal digit optimization
+        type: number
+      feedAddedKg:
+        description: Entered by user
+        type: number
+      id:
+        type: integer
+      lastWeekShrimpWeightKg:
+        description: Entered by user
+        type: number
+      rangeEnd:
+        type: string
+      rangeStart:
+        description: Parsed system boundaries derived from client parameters
+        type: string
+      tankId:
+        type: integer
+      updatedAt:
+        type: string
+    type: object
+  github_com_waterregen_backend_internal_store.HarvestSummaryReport:
+    properties:
+      averageBodyWeightGrams:
+        type: number
+      daysSinceCreation:
+        type: integer
+      lastWeekShrimpWeightKg:
+        type: number
+      totalFeedAddedKg:
+        type: number
+    type: object
+  github_com_waterregen_backend_internal_store.HusbandryData:
+    properties:
+      alkalinityMgPerL:
+        type: number
+      createdAt:
+        type: string
+      dissolvedOxygenMgPerL:
+        type: number
+      feeds:
+        description: Relational Collection Slices optimized using pointer array elements
+        items:
+          $ref: '#/definitions/github_com_waterregen_backend_internal_store.HusbandryFeed'
+        type: array
+      id:
+        type: integer
+      isCleaned:
+        description: Operational Parameters
+        type: boolean
+      nh4AmmoniaMgPerL:
+        type: number
+      no2NitriteMgPerL:
+        type: number
+      observationTimestamp:
+        type: string
+      phValue:
+        type: number
+      supplements:
+        items:
+          $ref: '#/definitions/github_com_waterregen_backend_internal_store.HusbandrySupplement'
+        type: array
+      tankId:
+        type: integer
+      updatedAt:
+        type: string
+      waterTemperatureCelsius:
+        description: Optional Water Quality Parameter Metrics (kept as pointers for
+          clean NULL handling)
+        type: number
+    type: object
+  github_com_waterregen_backend_internal_store.HusbandryFeed:
+    properties:
+      createdAt:
+        type: string
+      feedAmountKg:
+        type: number
+      feedType:
+        description: Pointer allows clean SQL NULL handling if needed
+        type: string
+      husbandryDataId:
+        type: integer
+      id:
+        type: integer
+    type: object
+  github_com_waterregen_backend_internal_store.HusbandrySupplement:
+    properties:
+      createdAt:
+        type: string
+      husbandryDataId:
+        type: integer
+      id:
+        type: integer
+      supplementDosageGrams:
+        type: number
+      supplementName:
+        type: string
+    type: object
+  github_com_waterregen_backend_internal_store.ShrimpStrain:
+    enum:
+    - sis-1
+    - sis-2
+    - sis-3
+    - sis-4
+    type: string
+    x-enum-varnames:
+    - StrainSIS1
+    - StrainSIS2
+    - StrainSIS3
+    - StrainSIS4
+  github_com_waterregen_backend_internal_store.Tank:
+    properties:
+      avgBodyWeightAtStockingGrams:
+        type: number
+      createdAt:
+        type: string
+      id:
+        type: integer
+      numberStockedPcs:
+        type: integer
+      salinityPercentage:
+        description: Optional field handled cleanly via pointer
+        type: number
+      strain:
+        $ref: '#/definitions/github_com_waterregen_backend_internal_store.ShrimpStrain'
+      tankCode:
+        description: Sequential code auto-generated by the DB (e.g., T0000001)
+        type: string
+      tankName:
+        type: string
+      updatedAt:
+        type: string
+      userId:
+        description: Foreign key linking to the users table
+        type: integer
+    type: object
+  github_com_waterregen_backend_internal_store.TankAnalyticsReport:
+    properties:
+      currentAvgBodyWeightGrams:
+        type: number
+      daysSinceCreation:
+        type: integer
+      timeline:
+        items:
+          $ref: '#/definitions/github_com_waterregen_backend_internal_store.TelemetryTimelineBucket'
+        type: array
+    type: object
+  github_com_waterregen_backend_internal_store.TankInitialHusbandryData:
+    properties:
+      alkalinityMgPerL:
+        type: number
+      createdAt:
+        type: string
+      dissolvedOxygenMgPerL:
+        type: number
+      id:
+        type: integer
+      nh4AmmoniaMgPerL:
+        type: number
+      no2NitriteMgPerL:
+        type: number
+      observationTimestamp:
+        description: Time of measurement (past/present)
+        type: string
+      phValue:
+        type: number
+      updatedAt:
+        type: string
+      waterTemperatureCelsius:
+        type: number
+    type: object
+  github_com_waterregen_backend_internal_store.TankWithHusbandryHistory:
+    properties:
+      avgBodyWeightAtStockingGrams:
+        type: number
+      createdAt:
+        type: string
+      husbandryHistory:
+        items:
+          $ref: '#/definitions/github_com_waterregen_backend_internal_store.TankInitialHusbandryData'
+        type: array
+      id:
+        type: integer
+      numberStockedPcs:
+        type: integer
+      salinityPercentage:
+        description: Optional field handled cleanly via pointer
+        type: number
+      strain:
+        $ref: '#/definitions/github_com_waterregen_backend_internal_store.ShrimpStrain'
+      tankCode:
+        description: Sequential code auto-generated by the DB (e.g., T0000001)
+        type: string
+      tankName:
+        type: string
+      updatedAt:
+        type: string
+      userId:
+        description: Foreign key linking to the users table
+        type: integer
+    type: object
+  github_com_waterregen_backend_internal_store.TelemetryFeeding:
+    properties:
+      totalFeedAmountKg:
+        type: number
+      totalSupplementDosageGrams:
+        type: number
+    type: object
+  github_com_waterregen_backend_internal_store.TelemetryMetrics:
+    properties:
+      alkalinity:
+        type: number
+      dissolvedOxygen:
+        type: number
+      nh4Ammonia:
+        type: number
+      no2Nitrite:
+        type: number
+      ph:
+        type: number
+      waterTemperature:
+        type: number
+    type: object
+  github_com_waterregen_backend_internal_store.TelemetryTimelineBucket:
+    properties:
+      feeding:
+        $ref: '#/definitions/github_com_waterregen_backend_internal_store.TelemetryFeeding'
+      metrics:
+        $ref: '#/definitions/github_com_waterregen_backend_internal_store.TelemetryMetrics'
+      period:
         type: string
     type: object
 info:
@@ -263,7 +689,7 @@ paths:
       summary: User session Authentication via Username and Password
       tags:
       - Auth
-  /v1/auth/refresh-token:
+  /v1/auth/refresh:
     post:
       consumes:
       - application/json
@@ -452,6 +878,423 @@ paths:
       summary: Verify SMS code context and state transition vectors
       tags:
       - Auth
+  /v1/estimated-harvests/{tankId}:
+    post:
+      consumes:
+      - application/json
+      description: Processes feeding indicators alongside body metrics weights to
+        compute total estimated biomass yield, enforcing strict timeline sequences
+        and multi-tenancy access controls.
+      parameters:
+      - description: The primary key assigned to the target tracking tank
+        format: int64
+        in: path
+        name: tankId
+        required: true
+        type: integer
+      - description: JSON payload matching user metrics declarations parameters
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.CreateEstimatedHarvestRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Estimation compiled and safely logged successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_waterregen_backend_internal_store.EstimatedHarvest'
+              type: object
+        "400":
+          description: Invalid payload parameters, chronological inversions, or structural
+            constraint failure
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "404":
+          description: Target tank asset profile not found or multi-tenancy isolation
+            breach
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal backend storage operational issues or network pipeline
+            failures
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Calculate and store tank harvest estimation
+      tags:
+      - Harvests
+  /v1/estimated-harvests/{tankId}/summary:
+    post:
+      consumes:
+      - application/json
+      description: Returns days since creation, latest average body weight, total
+        aggregated feed within a range, and last week weight matrix calculations.
+      parameters:
+      - description: Target tank identifier primary key
+        format: int64
+        in: path
+        name: tankId
+        required: true
+        type: integer
+      - description: JSON time parameters parameters
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.GetHarvestDataRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Metrics aggregated successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_waterregen_backend_internal_store.HarvestSummaryReport'
+              type: object
+        "400":
+          description: Invalid payload parameters, chronological inversions, or future
+            dates
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "404":
+          description: Target tank asset profile not found or isolation tenancy breach
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal backend computation pipeline exceptions
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Get computed metrics for harvest projection
+      tags:
+      - Harvests
+  /v1/husbandry/{tankId}:
+    post:
+      consumes:
+      - application/json
+      description: Registers a snapshot checkpoint of water quality metrics, conditionally
+        inserting coupled feed or supplement metrics arrays only if parent tank ownership
+        verification passes.
+      parameters:
+      - description: The primary key targeting the tracking tank asset
+        format: int64
+        in: path
+        name: tankId
+        required: true
+        type: integer
+      - description: JSON body holding structural logs and conditional metrics arrays
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.AddHusbandryLogRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Husbandry log blocks successfully synchronized
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_waterregen_backend_internal_store.HusbandryData'
+              type: object
+        "400":
+          description: Malformed JSON syntax layouts or missing dependent inner properties
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "404":
+          description: Target tank asset not found or access privilege context violation
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal backend repository processing error pipelines
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Add husbandry data log entry
+      tags:
+      - Husbandry
+  /v1/tanks:
+    get:
+      consumes:
+      - application/json
+      description: Fetches a detailed catalog graph tracking every tank belonging
+        strictly to the requesting user context, embedding a chronological sub-array
+        array profile of historical husbandry data metrics.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Complete tank and historical operational metrics dashboard
+            retrieved successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_waterregen_backend_internal_store.TankWithHusbandryHistory'
+                  type: array
+              type: object
+        "401":
+          description: Missing, invalid, or expired session token credentials
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal runtime database query timeouts or connection pool
+            resource exceptions
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Get user tanks with historical logs
+      tags:
+      - Tanks
+    post:
+      consumes:
+      - application/json
+      description: Registers a physical pond tracking asset bounded to the authenticated
+        operator's account context, optionally initializing historical baseline logs
+        for startup husbandry metrics inside a single transaction.
+      parameters:
+      - description: JSON lifecycle body parameters for initializing structural layout
+          data elements
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.CreateTankRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Tank tracking asset and conditional log metrics provisioned
+            successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.CreateTankResponse'
+              type: object
+        "400":
+          description: Malformed inbound payload, structural value schema evaluation
+            constraints, or pointer mapping breach
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: Missing, invalid, or expired session signature authorization
+            headers
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal runtime exceptions, storage query pipeline timeouts,
+            or transaction execution failure
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Provision a new shrimp farming tank
+      tags:
+      - Tanks
+  /v1/tanks/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Permanently deletes a tank asset and cascades to drop all its nested
+        logging records. Enforces strict tenancy validation checking against the caller's
+        secure context credentials.
+      parameters:
+      - description: The database primary key increment sequence assigned to the target
+          tank
+        format: int64
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Tank and associated records deleted successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  type: string
+              type: object
+        "400":
+          description: Invalid URL path parameter conversion format
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: Missing, invalid, or expired session signature authorization
+            credentials
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "404":
+          description: Target asset not found or access permission restriction violation
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal backend, resource lock timeout, or storage layer exceptions
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Delete an owned shrimp tank
+      tags:
+      - Tanks
+    get:
+      consumes:
+      - application/json
+      description: Loads full contextual structural details and a chronological array
+        grid of environmental records matching a specific tank primary key sequence.
+        Enforces absolute tenancy validation.
+      parameters:
+      - description: The database primary key increment sequence assigned to the target
+          tank
+        format: int64
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Tank record data structure profile compiled successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_waterregen_backend_internal_store.TankWithHusbandryHistory'
+              type: object
+        "400":
+          description: Malformed URL path conversion parameters
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: Missing, invalid, or expired session authentication context
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "404":
+          description: Target asset profile not found or permission restriction breach
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal backend, resource pool lock, or storage transaction
+            exceptions
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Get details for a specific tank
+      tags:
+      - Tanks
+    patch:
+      consumes:
+      - application/json
+      description: Updates only the name, strain, or salinity attributes of a specific
+        tank. Enforces tenancy ownership constraints matching the authenticated session
+        context.
+      parameters:
+      - description: The database primary key increment sequence assigned to the target
+          tank
+        format: int64
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: JSON body containing mutable fields allowed for partial modifications
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.UpdateTankRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Tank asset record updated successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_waterregen_backend_internal_store.Tank'
+              type: object
+        "400":
+          description: Malformed request JSON payload or validation constraint violation
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: Missing or expired session authentication context tokens
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "404":
+          description: Target asset profile not found or multi-tenancy access breach
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal backend, resource pool exhaustion, or storage pipeline
+            exceptions
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Update an owned tank's attributes
+      tags:
+      - Tanks
+  /v1/tanks/aquaculture-overview/{tankId}:
+    post:
+      consumes:
+      - application/json
+      description: Returns days since creation, current average body weight, and an
+        aggregated timeline list (daily or hourly metrics) matching optional filter
+        triggers.
+      parameters:
+      - description: Target tank identifier primary key
+        format: int64
+        in: path
+        name: tankId
+        required: true
+        type: integer
+      - description: JSON analytical parameters filters
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.GetAquacultureOverviewRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Telemetry statistics matrix compiled successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_waterregen_backend_internal_store.TankAnalyticsReport'
+              type: object
+        "400":
+          description: Invalid dates format, future data blocks, or chronological
+            range inversions
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "404":
+          description: Target tank asset profile not found or multi-tenancy isolation
+            breach
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Internal database aggregation query pipeline failure
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Get tank aquaculture analytical metrics overview
+      tags:
+      - Tanks
 securityDefinitions:
   ApiKeyAuth:
     in: header

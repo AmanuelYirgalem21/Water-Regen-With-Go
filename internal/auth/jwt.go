@@ -41,22 +41,22 @@ func (a *JWTAuthenticator) GenerateToken(userID string, role string) (string, er
 }
 
 func (a *JWTAuthenticator) ValidateToken(tokenString string) (*UserClaims, error) {
-    var claims UserClaims
-    
-    // Parse directly into our custom claims struct layout
-    token, err := jwt.ParseWithClaims(tokenString, &claims, func(t *jwt.Token) (any, error) {
-        if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-            return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
-        }
-        return []byte(a.secret), nil
-    },
-        jwt.WithExpirationRequired(),
-        jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Name}),
-    )
+	var claims UserClaims
 
-    if err != nil || !token.Valid {
-        return nil, err
-    }
+	// Parse directly into our custom claims struct layout
+	token, err := jwt.ParseWithClaims(tokenString, &claims, func(t *jwt.Token) (any, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
+		}
+		return []byte(a.secret), nil
+	},
+		jwt.WithExpirationRequired(),
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Name}),
+	)
 
-    return &claims, nil
+	if err != nil || !token.Valid {
+		return nil, err
+	}
+
+	return &claims, nil
 }

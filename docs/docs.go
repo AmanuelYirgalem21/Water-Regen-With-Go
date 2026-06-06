@@ -210,7 +210,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/auth/refresh-token": {
+        "/v1/auth/refresh": {
             "post": {
                 "description": "Validates an active plaintext refresh token, extends its database expiration lifespan by EXTEND_REFRESH_TOKEN_BY, and issues a new valid Access Token.",
                 "consumes": [
@@ -475,9 +475,670 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/v1/estimated-harvests/{tankId}": {
+            "post": {
+                "description": "Processes feeding indicators alongside body metrics weights to compute total estimated biomass yield, enforcing strict timeline sequences and multi-tenancy access controls.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Harvests"
+                ],
+                "summary": "Calculate and store tank harvest estimation",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "format": "int64",
+                        "description": "The primary key assigned to the target tracking tank",
+                        "name": "tankId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "JSON payload matching user metrics declarations parameters",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.CreateEstimatedHarvestRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Estimation compiled and safely logged successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_waterregen_backend_internal_store.EstimatedHarvest"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid payload parameters, chronological inversions, or structural constraint failure",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Target tank asset profile not found or multi-tenancy isolation breach",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal backend storage operational issues or network pipeline failures",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/estimated-harvests/{tankId}/summary": {
+            "post": {
+                "description": "Returns days since creation, latest average body weight, total aggregated feed within a range, and last week weight matrix calculations.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Harvests"
+                ],
+                "summary": "Get computed metrics for harvest projection",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "format": "int64",
+                        "description": "Target tank identifier primary key",
+                        "name": "tankId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "JSON time parameters parameters",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.GetHarvestDataRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Metrics aggregated successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_waterregen_backend_internal_store.HarvestSummaryReport"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid payload parameters, chronological inversions, or future dates",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Target tank asset profile not found or isolation tenancy breach",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal backend computation pipeline exceptions",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/husbandry/{tankId}": {
+            "post": {
+                "description": "Registers a snapshot checkpoint of water quality metrics, conditionally inserting coupled feed or supplement metrics arrays only if parent tank ownership verification passes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Husbandry"
+                ],
+                "summary": "Add husbandry data log entry",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "format": "int64",
+                        "description": "The primary key targeting the tracking tank asset",
+                        "name": "tankId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "JSON body holding structural logs and conditional metrics arrays",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.AddHusbandryLogRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Husbandry log blocks successfully synchronized",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_waterregen_backend_internal_store.HusbandryData"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed JSON syntax layouts or missing dependent inner properties",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Target tank asset not found or access privilege context violation",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal backend repository processing error pipelines",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tanks": {
+            "get": {
+                "description": "Fetches a detailed catalog graph tracking every tank belonging strictly to the requesting user context, embedding a chronological sub-array array profile of historical husbandry data metrics.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tanks"
+                ],
+                "summary": "Get user tanks with historical logs",
+                "responses": {
+                    "200": {
+                        "description": "Complete tank and historical operational metrics dashboard retrieved successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_waterregen_backend_internal_store.TankWithHusbandryHistory"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Missing, invalid, or expired session token credentials",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal runtime database query timeouts or connection pool resource exceptions",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Registers a physical pond tracking asset bounded to the authenticated operator's account context, optionally initializing historical baseline logs for startup husbandry metrics inside a single transaction.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tanks"
+                ],
+                "summary": "Provision a new shrimp farming tank",
+                "parameters": [
+                    {
+                        "description": "JSON lifecycle body parameters for initializing structural layout data elements",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.CreateTankRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Tank tracking asset and conditional log metrics provisioned successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/cmd_api.CreateTankResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed inbound payload, structural value schema evaluation constraints, or pointer mapping breach",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing, invalid, or expired session signature authorization headers",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal runtime exceptions, storage query pipeline timeouts, or transaction execution failure",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tanks/aquaculture-overview/{tankId}": {
+            "post": {
+                "description": "Returns days since creation, current average body weight, and an aggregated timeline list (daily or hourly metrics) matching optional filter triggers.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tanks"
+                ],
+                "summary": "Get tank aquaculture analytical metrics overview",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "format": "int64",
+                        "description": "Target tank identifier primary key",
+                        "name": "tankId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "JSON analytical parameters filters",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.GetAquacultureOverviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Telemetry statistics matrix compiled successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_waterregen_backend_internal_store.TankAnalyticsReport"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid dates format, future data blocks, or chronological range inversions",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Target tank asset profile not found or multi-tenancy isolation breach",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal database aggregation query pipeline failure",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tanks/{id}": {
+            "get": {
+                "description": "Loads full contextual structural details and a chronological array grid of environmental records matching a specific tank primary key sequence. Enforces absolute tenancy validation.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tanks"
+                ],
+                "summary": "Get details for a specific tank",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "format": "int64",
+                        "description": "The database primary key increment sequence assigned to the target tank",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Tank record data structure profile compiled successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_waterregen_backend_internal_store.TankWithHusbandryHistory"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed URL path conversion parameters",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing, invalid, or expired session authentication context",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Target asset profile not found or permission restriction breach",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal backend, resource pool lock, or storage transaction exceptions",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Permanently deletes a tank asset and cascades to drop all its nested logging records. Enforces strict tenancy validation checking against the caller's secure context credentials.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tanks"
+                ],
+                "summary": "Delete an owned shrimp tank",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "format": "int64",
+                        "description": "The database primary key increment sequence assigned to the target tank",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Tank and associated records deleted successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid URL path parameter conversion format",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing, invalid, or expired session signature authorization credentials",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Target asset not found or access permission restriction violation",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal backend, resource lock timeout, or storage layer exceptions",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "Updates only the name, strain, or salinity attributes of a specific tank. Enforces tenancy ownership constraints matching the authenticated session context.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tanks"
+                ],
+                "summary": "Update an owned tank's attributes",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "format": "int64",
+                        "description": "The database primary key increment sequence assigned to the target tank",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "JSON body containing mutable fields allowed for partial modifications",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.UpdateTankRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Tank asset record updated successfully",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/cmd_api.EnvelopeSuccessResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_waterregen_backend_internal_store.Tank"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed request JSON payload or validation constraint violation",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or expired session authentication context tokens",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Target asset profile not found or multi-tenancy access breach",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal backend, resource pool exhaustion, or storage pipeline exceptions",
+                        "schema": {
+                            "$ref": "#/definitions/cmd_api.EnvelopeErrorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
+        "cmd_api.AddHusbandryLogRequest": {
+            "type": "object",
+            "required": [
+                "observationTimestamp"
+            ],
+            "properties": {
+                "alkalinityMgPerL": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "dissolvedOxygenMgPerL": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "feeds": {
+                    "description": "The \"dive\" tag targets and executes the inner validation rules on every object in the collection slice",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/cmd_api.InboundFeedItem"
+                    }
+                },
+                "isCleaned": {
+                    "type": "boolean"
+                },
+                "nh4AmmoniaMgPerL": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "no2NitriteMgPerL": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "observationTimestamp": {
+                    "type": "string"
+                },
+                "phValue": {
+                    "type": "number"
+                },
+                "supplements": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/cmd_api.InboundSupplementItem"
+                    }
+                },
+                "waterTemperatureCelsius": {
+                    "type": "number"
+                }
+            }
+        },
         "cmd_api.CompleteProfileRequestPayload": {
             "type": "object",
             "required": [
@@ -519,6 +1180,99 @@ const docTemplate = `{
                 }
             }
         },
+        "cmd_api.CreateEstimatedHarvestRequest": {
+            "type": "object",
+            "required": [
+                "avgBodyWeightGrams",
+                "fcr",
+                "feedAddedKg",
+                "lastWeekShrimpWeightKg",
+                "rangeEnd",
+                "rangeStart"
+            ],
+            "properties": {
+                "avgBodyWeightGrams": {
+                    "type": "number"
+                },
+                "fcr": {
+                    "type": "number"
+                },
+                "feedAddedKg": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "lastWeekShrimpWeightKg": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "rangeEnd": {
+                    "type": "string"
+                },
+                "rangeStart": {
+                    "description": "1. Raw Date and Time string inputs passed from frontend pickers\nExpects standard ISO strings or custom tracking arrays",
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.CreateTankRequest": {
+            "type": "object",
+            "required": [
+                "avgBodyWeightAtStockingGrams",
+                "numberStockedPcs",
+                "strain",
+                "tankName"
+            ],
+            "properties": {
+                "avgBodyWeightAtStockingGrams": {
+                    "type": "number"
+                },
+                "initialMetrics": {
+                    "description": "Optional initial metrics nested payload configuration",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/cmd_api.InitialHusbandryDataRequest"
+                        }
+                    ]
+                },
+                "numberStockedPcs": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "salinityPercentage": {
+                    "type": "number",
+                    "maximum": 100,
+                    "minimum": 0
+                },
+                "strain": {
+                    "enum": [
+                        "sis-1",
+                        "sis-2",
+                        "sis-3",
+                        "sis-4"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_waterregen_backend_internal_store.ShrimpStrain"
+                        }
+                    ]
+                },
+                "tankName": {
+                    "type": "string",
+                    "maxLength": 100
+                }
+            }
+        },
+        "cmd_api.CreateTankResponse": {
+            "type": "object",
+            "properties": {
+                "initialMetrics": {
+                    "$ref": "#/definitions/github_com_waterregen_backend_internal_store.TankInitialHusbandryData"
+                },
+                "tank": {
+                    "$ref": "#/definitions/github_com_waterregen_backend_internal_store.Tank"
+                }
+            }
+        },
         "cmd_api.EnvelopeErrorResponse": {
             "type": "object",
             "properties": {
@@ -533,6 +1287,99 @@ const docTemplate = `{
                 "data": {},
                 "message": {
                     "type": "string"
+                }
+            }
+        },
+        "cmd_api.GetAquacultureOverviewRequest": {
+            "type": "object",
+            "required": [
+                "rangeEnd",
+                "rangeStart"
+            ],
+            "properties": {
+                "feedingInfo": {
+                    "type": "boolean"
+                },
+                "hourlyView": {
+                    "type": "boolean"
+                },
+                "rangeEnd": {
+                    "type": "string"
+                },
+                "rangeStart": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.GetHarvestDataRequest": {
+            "type": "object",
+            "required": [
+                "rangeEnd",
+                "rangeStart"
+            ],
+            "properties": {
+                "rangeEnd": {
+                    "type": "string"
+                },
+                "rangeStart": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.InboundFeedItem": {
+            "type": "object",
+            "required": [
+                "feedAmountKg",
+                "feedType"
+            ],
+            "properties": {
+                "feedAmountKg": {
+                    "type": "number"
+                },
+                "feedType": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.InboundSupplementItem": {
+            "type": "object",
+            "required": [
+                "supplementDosageGrams",
+                "supplementName"
+            ],
+            "properties": {
+                "supplementDosageGrams": {
+                    "type": "number"
+                },
+                "supplementName": {
+                    "type": "string"
+                }
+            }
+        },
+        "cmd_api.InitialHusbandryDataRequest": {
+            "type": "object",
+            "properties": {
+                "alkalinityMgPerL": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "dissolvedOxygenMgPerL": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "nh4AmmoniaMgPerL": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "no2NitriteMgPerL": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "phValue": {
+                    "type": "number"
+                },
+                "waterTemperatureCelsius": {
+                    "type": "number"
                 }
             }
         },
@@ -606,7 +1453,7 @@ const docTemplate = `{
             "properties": {
                 "password": {
                     "type": "string",
-                    "maxLength": 72,
+                    "maxLength": 20,
                     "minLength": 8
                 },
                 "resetToken": {
@@ -630,6 +1477,32 @@ const docTemplate = `{
             "properties": {
                 "expiresAt": {
                     "type": "string"
+                }
+            }
+        },
+        "cmd_api.UpdateTankRequest": {
+            "type": "object",
+            "properties": {
+                "salinityPercentage": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "strain": {
+                    "enum": [
+                        "sis-1",
+                        "sis-2",
+                        "sis-3",
+                        "sis-4"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_waterregen_backend_internal_store.ShrimpStrain"
+                        }
+                    ]
+                },
+                "tankName": {
+                    "type": "string",
+                    "maxLength": 100
                 }
             }
         },
@@ -662,6 +1535,366 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "userStatus": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.EstimatedHarvest": {
+            "type": "object",
+            "properties": {
+                "avgBodyWeightGrams": {
+                    "description": "Entered by user",
+                    "type": "number"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "estimatedCountPcs": {
+                    "description": "Computation result output",
+                    "type": "integer"
+                },
+                "estimatedHarvestKg": {
+                    "description": "Computation result output",
+                    "type": "number"
+                },
+                "fcr": {
+                    "description": "Single decimal digit optimization",
+                    "type": "number"
+                },
+                "feedAddedKg": {
+                    "description": "Entered by user",
+                    "type": "number"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "lastWeekShrimpWeightKg": {
+                    "description": "Entered by user",
+                    "type": "number"
+                },
+                "rangeEnd": {
+                    "type": "string"
+                },
+                "rangeStart": {
+                    "description": "Parsed system boundaries derived from client parameters",
+                    "type": "string"
+                },
+                "tankId": {
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.HarvestSummaryReport": {
+            "type": "object",
+            "properties": {
+                "averageBodyWeightGrams": {
+                    "type": "number"
+                },
+                "daysSinceCreation": {
+                    "type": "integer"
+                },
+                "lastWeekShrimpWeightKg": {
+                    "type": "number"
+                },
+                "totalFeedAddedKg": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.HusbandryData": {
+            "type": "object",
+            "properties": {
+                "alkalinityMgPerL": {
+                    "type": "number"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "dissolvedOxygenMgPerL": {
+                    "type": "number"
+                },
+                "feeds": {
+                    "description": "Relational Collection Slices optimized using pointer array elements",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_waterregen_backend_internal_store.HusbandryFeed"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "isCleaned": {
+                    "description": "Operational Parameters",
+                    "type": "boolean"
+                },
+                "nh4AmmoniaMgPerL": {
+                    "type": "number"
+                },
+                "no2NitriteMgPerL": {
+                    "type": "number"
+                },
+                "observationTimestamp": {
+                    "type": "string"
+                },
+                "phValue": {
+                    "type": "number"
+                },
+                "supplements": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_waterregen_backend_internal_store.HusbandrySupplement"
+                    }
+                },
+                "tankId": {
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "waterTemperatureCelsius": {
+                    "description": "Optional Water Quality Parameter Metrics (kept as pointers for clean NULL handling)",
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.HusbandryFeed": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "feedAmountKg": {
+                    "type": "number"
+                },
+                "feedType": {
+                    "description": "Pointer allows clean SQL NULL handling if needed",
+                    "type": "string"
+                },
+                "husbandryDataId": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.HusbandrySupplement": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "husbandryDataId": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "supplementDosageGrams": {
+                    "type": "number"
+                },
+                "supplementName": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.ShrimpStrain": {
+            "type": "string",
+            "enum": [
+                "sis-1",
+                "sis-2",
+                "sis-3",
+                "sis-4"
+            ],
+            "x-enum-varnames": [
+                "StrainSIS1",
+                "StrainSIS2",
+                "StrainSIS3",
+                "StrainSIS4"
+            ]
+        },
+        "github_com_waterregen_backend_internal_store.Tank": {
+            "type": "object",
+            "properties": {
+                "avgBodyWeightAtStockingGrams": {
+                    "type": "number"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "numberStockedPcs": {
+                    "type": "integer"
+                },
+                "salinityPercentage": {
+                    "description": "Optional field handled cleanly via pointer",
+                    "type": "number"
+                },
+                "strain": {
+                    "$ref": "#/definitions/github_com_waterregen_backend_internal_store.ShrimpStrain"
+                },
+                "tankCode": {
+                    "description": "Sequential code auto-generated by the DB (e.g., T0000001)",
+                    "type": "string"
+                },
+                "tankName": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "userId": {
+                    "description": "Foreign key linking to the users table",
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.TankAnalyticsReport": {
+            "type": "object",
+            "properties": {
+                "currentAvgBodyWeightGrams": {
+                    "type": "number"
+                },
+                "daysSinceCreation": {
+                    "type": "integer"
+                },
+                "timeline": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_waterregen_backend_internal_store.TelemetryTimelineBucket"
+                    }
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.TankInitialHusbandryData": {
+            "type": "object",
+            "properties": {
+                "alkalinityMgPerL": {
+                    "type": "number"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "dissolvedOxygenMgPerL": {
+                    "type": "number"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "nh4AmmoniaMgPerL": {
+                    "type": "number"
+                },
+                "no2NitriteMgPerL": {
+                    "type": "number"
+                },
+                "observationTimestamp": {
+                    "description": "Time of measurement (past/present)",
+                    "type": "string"
+                },
+                "phValue": {
+                    "type": "number"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "waterTemperatureCelsius": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.TankWithHusbandryHistory": {
+            "type": "object",
+            "properties": {
+                "avgBodyWeightAtStockingGrams": {
+                    "type": "number"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "husbandryHistory": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_waterregen_backend_internal_store.TankInitialHusbandryData"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "numberStockedPcs": {
+                    "type": "integer"
+                },
+                "salinityPercentage": {
+                    "description": "Optional field handled cleanly via pointer",
+                    "type": "number"
+                },
+                "strain": {
+                    "$ref": "#/definitions/github_com_waterregen_backend_internal_store.ShrimpStrain"
+                },
+                "tankCode": {
+                    "description": "Sequential code auto-generated by the DB (e.g., T0000001)",
+                    "type": "string"
+                },
+                "tankName": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "userId": {
+                    "description": "Foreign key linking to the users table",
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.TelemetryFeeding": {
+            "type": "object",
+            "properties": {
+                "totalFeedAmountKg": {
+                    "type": "number"
+                },
+                "totalSupplementDosageGrams": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.TelemetryMetrics": {
+            "type": "object",
+            "properties": {
+                "alkalinity": {
+                    "type": "number"
+                },
+                "dissolvedOxygen": {
+                    "type": "number"
+                },
+                "nh4Ammonia": {
+                    "type": "number"
+                },
+                "no2Nitrite": {
+                    "type": "number"
+                },
+                "ph": {
+                    "type": "number"
+                },
+                "waterTemperature": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_waterregen_backend_internal_store.TelemetryTimelineBucket": {
+            "type": "object",
+            "properties": {
+                "feeding": {
+                    "$ref": "#/definitions/github_com_waterregen_backend_internal_store.TelemetryFeeding"
+                },
+                "metrics": {
+                    "$ref": "#/definitions/github_com_waterregen_backend_internal_store.TelemetryMetrics"
+                },
+                "period": {
                     "type": "string"
                 }
             }
