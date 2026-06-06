@@ -24,6 +24,12 @@ type CreateEstimatedHarvestRequest struct {
 	LastWeekShrimpWeightKg float64   `json:"lastWeekShrimpWeightKg" validate:"required,gte=0"`
 }
 
+// GetHarvestDataRequest maps the structural parameters sent by the frontend pickers
+type GetHarvestDataRequest struct {
+	RangeStart time.Time `json:"rangeStart" validate:"required,pastorpresent"`
+	RangeEnd   time.Time `json:"rangeEnd" validate:"required,pastorpresent"`
+}
+
 // createEstimatedHarvestHandler Computes biomass trends and archives calculations under an owned tank
 //
 //	@Summary		Calculate and store tank harvest estimation
@@ -111,6 +117,68 @@ func (app *application) createEstimatedHarvestHandler(w http.ResponseWriter, r *
 
 	// 7. Dispatch HTTP 201 Status Created back out to the mobile client
 	if err := app.jsonResponse(w, http.StatusCreated, "Harvest estimation processed and logged successfully", harvestLog); err != nil {
+		app.internalServerError(w, r, err)
+	}
+}
+
+
+
+// getHarvestDataHandler Aggregates environmental inputs and historical metrics to generate data insights
+//
+//	@Summary		Get computed metrics for harvest projection
+//	@Description	Returns days since creation, latest average body weight, total aggregated feed within a range, and last week weight matrix calculations.
+//	@Tags			Harvests
+//	@Accept			json
+//	@Produce		json
+//	@Param			tankId	path		int64													true	"Target tank identifier primary key"
+//	@Param			payload	body		GetHarvestDataRequest									true	"JSON time parameters parameters"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=store.HarvestSummaryReport}	"Metrics aggregated successfully"
+//	@Failure		400		{object}	EnvelopeErrorResponse									"Invalid payload parameters, chronological inversions, or future dates"
+//	@Failure		404		{object}	EnvelopeErrorResponse									"Target tank asset profile not found or isolation tenancy breach"
+//	@Failure		500		{object}	EnvelopeErrorResponse									"Internal backend computation pipeline exceptions"
+//	@Router			/v1/estimated-harvests/tank/{tankId}/summary [post]
+func (app *application) getHarvestDataHandler(w http.ResponseWriter, r *http.Request) {
+	user := app.getUserFromContext(r)
+
+	idParam := chi.URLParam(r, "id")
+	tankId, err := strconv.ParseInt(idParam, 10, 64)
+	if err != nil || tankId < 1 {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid tank ID parameter format"))
+		return
+	}
+
+	var payload GetHarvestDataRequest
+	if err := readJSON(w, r, &payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("malformed JSON structural blueprint format: %w", err))
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("validation rules breach: %w", err))
+		return
+	}
+
+	// Structural Timeline Guard: Range start must come before range end
+	if payload.RangeEnd.Before(payload.RangeStart) {
+		app.badRequestResponse(w, r, fmt.Errorf("chronological logic breach: rangeEnd cannot be before rangeStart"))
+		return
+	}
+
+	// Fetch data via the repository query method (enforces user isolation context internally)
+	report, err := app.store.EstimatedHarvests.GetHarvestSummaryMetrics(r.Context(), tankId, user.Id, payload.RangeStart, payload.RangeEnd)
+	if err != nil {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			wrappedErr := fmt.Errorf("tank asset with ID %d not found for the authenticated user context", tankId)
+			app.notFoundResponse(w, r, wrappedErr)
+		default:
+			app.internalServerError(w, r, fmt.Errorf("failed accumulating historical harvest metrics: %w", err))
+		}
+		return
+	}
+
+	// Dispatch response back out using HTTP 200 OK
+	if err := app.jsonResponse(w, http.StatusOK, "Harvest preparation metrics generated successfully", report); err != nil {
 		app.internalServerError(w, r, err)
 	}
 }

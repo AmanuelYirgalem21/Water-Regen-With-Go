@@ -144,6 +144,7 @@ func (app *application) mount() http.Handler {
             r.Use(app.RequireRole("normal_user"))
             
             r.Post("/{tankId}", app.createEstimatedHarvestHandler)
+			r.Post("/{tankId}/summary", app.getHarvestDataHandler)
         })
 
 	

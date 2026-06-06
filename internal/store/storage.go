@@ -56,6 +56,7 @@ type Storage struct {
 	}
 	EstimatedHarvests interface {
 		InsertEstimatedHarvest(context.Context, *EstimatedHarvest) error
+		GetHarvestSummaryMetrics(context.Context, int64, int64, time.Time, time.Time) (*HarvestSummaryReport, error)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"time"
+	"errors"
 )
 
 type HarvestStore struct {
@@ -29,6 +30,14 @@ type EstimatedHarvest struct {
 	
 	CreatedAt                time.Time `json:"createdAt"`
 	UpdatedAt                time.Time `json:"updatedAt"`
+}
+
+// HarvestSummaryReport represents the aggregated matrix returned to the handler
+type HarvestSummaryReport struct {
+	DaysSinceCreation     int64   `json:"daysSinceCreation"`
+	AverageBodyWeightGrams float64 `json:"averageBodyWeightGrams"`
+	TotalFeedAddedKg      float64 `json:"totalFeedAddedKg"`
+	LastWeekShrimpWeightKg float64 `json:"lastWeekShrimpWeightKg"`
 }
 
 // Insert persists a freshly calculated estimated harvest projection matrix into PostgreSQL
@@ -62,4 +71,69 @@ func (s *HarvestStore) InsertEstimatedHarvest(ctx context.Context, h *EstimatedH
 	}
 
 	return nil
+}
+
+
+
+
+func (s *HarvestStore) GetHarvestSummaryMetrics(ctx context.Context, tankId int64, userId int64, start time.Time, end time.Time) (*HarvestSummaryReport, error) {
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	var report HarvestSummaryReport
+
+	// 1. Calculate days since tank creation, matching authenticated user context tenancy boundary
+	timeQuery := `
+		SELECT EXTRACT(DAY FROM (NOW() - created_at))::bigint 
+		FROM tanks 
+		WHERE id = $1 AND user_id = $2;
+	`
+	err := s.db.QueryRowContext(ctx, timeQuery, tankId, userId).Scan(&report.DaysSinceCreation)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound // Protect multi-tenancy access boundaries
+		}
+		return nil, err
+	}
+
+	// 2. Fetch average body weight: Latest from estimated_harvests table, falling back to tanks table if none exists
+	weightQuery := `
+		SELECT COALESCE(
+			(SELECT avg_body_weight_grams FROM estimated_harvests WHERE tank_id = $1 ORDER BY created_at DESC LIMIT 1),
+			(SELECT avg_body_weight_at_stocking FROM tanks WHERE id = $1)
+		);
+	`
+	err = s.db.QueryRowContext(ctx, weightQuery, tankId).Scan(&report.AverageBodyWeightGrams)
+	if err != nil {
+		return nil, err
+	}
+
+	// 3. Aggregate Total Feed: Sum feed amount during the given date range from husbandry records
+	// Links tanks -> husbandry_data -> husbandry_feeds filtering by observation_timestamp
+	feedQuery := `
+		SELECT COALESCE(SUM(f.feed_amount_kg), 0.0)
+		FROM husbandry_feeds f
+		INNER JOIN husbandry_data h ON f.husbandry_data_id = h.id
+		WHERE h.tank_id = $1 
+		  AND h.observation_timestamp >= $2 
+		  AND h.observation_timestamp <= $3;
+	`
+	err = s.db.QueryRowContext(ctx, feedQuery, tankId, start, end).Scan(&report.TotalFeedAddedKg)
+	if err != nil {
+		return nil, err
+	}
+
+	// 4. Fetch Last Week Weight: Latest from estimated_harvests, falling back to (avg_body_weight_at_stocking * number_stocked / 1000) if none exists
+	lastWeekWeightQuery := `
+		SELECT COALESCE(
+			(SELECT last_week_shrimp_weight_kg FROM estimated_harvests WHERE tank_id = $1 ORDER BY created_at DESC LIMIT 1),
+			(SELECT (avg_body_weight_at_stocking * number_stocked) / 1000.0 FROM tanks WHERE id = $1)
+		);
+	`
+	err = s.db.QueryRowContext(ctx, lastWeekWeightQuery, tankId).Scan(&report.LastWeekShrimpWeightKg)
+	if err != nil {
+		return nil, err
+	}
+
+	return &report, nil
 }
