@@ -267,3 +267,36 @@ func (s *UserStore) CreateOAuthBaseUser(ctx context.Context, user *User) error {
 		&user.UpdatedAt,
 	)
 }
+
+
+// UpdateUserPhoneNumber patches an existing user's record with a verified phone number.
+// It ensures that unique constraint violations (e.g., phone number already taken) are mapped to ErrConflict.
+func (s *UserStore) UpdateUserPhoneNumber(ctx context.Context, id int64, phoneNumber string) error {
+	query := `
+		UPDATE users
+		SET phone_number = $1, updated_at = NOW()
+		WHERE id = $2;
+	`
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	result, err := s.db.ExecContext(ctx, query, phoneNumber, id)
+	if err != nil {
+		// Catch unique constraint issues (e.g., phone_number unique constraint breach)
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			return ErrConflict
+		}
+		return err
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrNotFound
+	}
+
+	return nil
+}

@@ -32,6 +32,7 @@ type VerifyCodeRequestParams struct {
 type VerifyCodeRequestPayload struct {
 	PhoneNumber string `json:"phoneNumber" validate:"required,ethiopianPhone"`
 	Code        string `json:"code" validate:"required,len=6,numeric"`
+	UserId      *int64 `json:"userId,omitempty"` // <── Optional ID from OAuth registration flow
 }
 
 type VerifyCodeResponseData struct {
@@ -95,6 +96,11 @@ type GoogleUserInfo struct {
 	Email         string `json:"email"`
 	Name          string `json:"name"`
 	VerifiedEmail bool   `json:"verified_email"`
+}
+
+type OAuthSignupPendingResponse struct {
+	UserId int64  `json:"userId"`
+	Status string `json:"status"`
 }
 
 type GoogleOAuthResponseData = LoginResponseData
@@ -209,36 +215,227 @@ func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) 
 
 }
 
+// // verifyCodeHandler godoc
+// //
+// //	@Summary		Verify SMS code context and state transition vectors
+// //	@Description	Validates the inbound 6-digit cryptographic text PIN against localized storage hashes. If context matches 'register' and the visitor identity profiles do not exist, a baseline row is provisioned in a pending state. If context matches 'reset', the user status matrix is checked, and a unique, one-time alphanumeric password recovery token is initialized and returned.
+// //	@Tags			Auth
+// //	@Accept			json
+// //	@Produce		json
+// //	@Param			codeType	path		string													true	"The verification workflow execution scope context"	Enums(register, reset)
+// //	@Param			payload		body		VerifyCodeRequestPayload								true	"Verification token signature payload matching the customer's identity"
+// //	@Success		200			{object}	EnvelopeSuccessResponse{data=VerifyCodeResponseData}	"Verification matched successfully. Data object yields 'resetToken' ONLY on reset context execution, and null/omitted string structures on registration branches"
+// //	@Failure		400			{object}	EnvelopeErrorResponse									"Inbound request payload malformed or failed parameters structural criteria schema constraints"
+// //	@Failure		401			{object}	EnvelopeErrorResponse									"The verification code provided is invalid, has passed its expiration lifespan, or access was denied by identity matrix constraints"
+// //	@Failure		500			{object}	EnvelopeErrorResponse									"Unexpected state store database faults, context tracking timeouts, or internal token generation library dropouts"
+// //	@Router			/v1/auth/verify-code/{codeType} [post]
+// func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request) {
+// 	// 1. Initialize an instance of your globally defined struct
+// 	var params VerifyCodeRequestParams
+
+// 	// 2. Extract the route path variable and normalize it to lowercase
+// 	rawCodeType := chi.URLParam(r, "codeType")
+// 	params.CodeType = strings.ToLower(rawCodeType)
+
+// 	// 3. Execute your standard struct evaluation logic
+// 	if err := Validate.Struct(params); err != nil {
+// 		wrappedErr := fmt.Errorf("invalid route parameters context: %w", err)
+// 		app.badRequestResponse(w, r, wrappedErr)
+// 		return
+// 	}
+// 	var payload VerifyCodeRequestPayload
+
+// 	if err := readJSON(w, r, &payload); err != nil {
+// 		wrappedErr := fmt.Errorf("failed parsing/reading inbound verification request JSON payload: %w", err)
+// 		app.badRequestResponse(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	if err := Validate.Struct(payload); err != nil {
+// 		wrappedErr := fmt.Errorf("inbound verification token payload failed validation criteria: %w", err)
+// 		app.badRequestResponse(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 1. EVALUATE SMS CODE EXISTENCE & CONTEXT MATRIX
+// 	// Lookup the verification record isolated by both phone number and operational code type
+// 	existingCode, err := app.store.Auth.GetVerificationCodeByPhoneAndType(r.Context(), payload.PhoneNumber, params.CodeType)
+// 	if err != nil {
+// 		if errors.Is(err, store.ErrNotFound) {
+// 			// Include the specific codeType context in the wrapped error for internal debugging logs
+// 			wrappedErr := fmt.Errorf("no verification record found for phone number under context '%s': %w", params.CodeType, err)
+
+// 			// Return a clean, security-conscious message to the user.
+// 			// (We explicitly avoid telling the client *why* it failed to prevent phone-enumeration scanning)
+// 			app.unauthorizedErrorResponse(w, r, wrappedErr, "The verification code is invalid or has expired")
+// 			return
+// 		}
+
+// 		// Handle database connectivity or context deadline issues
+// 		wrappedErr := fmt.Errorf("database query failure during verification state lookup for %s: %w", params.CodeType, err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 2. ENFORCE TEMPORAL EXPIRATION LIFESPAN
+// 	if time.Now().After(existingCode.ExpiresAt) {
+// 		// FIX: Use an isolated cleanup routine targeting both phone and code type
+// 		err := app.store.Auth.DeleteVerificationCodeByPhoneAndType(r.Context(), payload.PhoneNumber, params.CodeType)
+// 		if err != nil {
+// 			wrappedErr := fmt.Errorf("failed executing deletion cleanup of expired '%s' verification code: %w", params.CodeType, err)
+// 			app.internalServerError(w, r, wrappedErr)
+// 			return
+// 		}
+
+// 		// Track a clearly contextualized error stack internally for your telemetry dashboards
+// 		logErr := fmt.Errorf("the '%s' verification code record exists but has passed its expiration lifespan", params.CodeType)
+// 		app.unauthorizedErrorResponse(w, r, logErr, "The verification code provided is invalid or has expired")
+// 		return
+// 	}
+
+// 	inputHashStr := HashToken(payload.Code)
+
+// 	if existingCode.Code != inputHashStr {
+// 		// Wrap a descriptive log error for yourself
+// 		wrappedErr := fmt.Errorf("user payload code hash mismatch against stored token")
+
+// 		// Pass the wrapped error to your terminal, and a secure generic text to the client
+// 		app.unauthorizedErrorResponse(w, r, wrappedErr, "The verification code provided is invalid or has expired")
+// 		return
+// 	}
+
+// 	// 2. IDENTITY TRANSITION SYSTEM (PENDING VS LOGGED IN STATE MANAGEMENT)
+// 	var targetUser *store.User
+// 	userExists := true
+
+// 	// Look up if a record exists for this phone number in our users directory
+// 	targetUser, err = app.store.Users.GetByPhone(r.Context(), payload.PhoneNumber)
+// 	if err != nil {
+// 		if errors.Is(err, store.ErrNotFound) {
+// 			// Explicit state marker tracking that this is a completely new visitor
+// 			userExists = false
+// 		} else {
+// 			// Log unforeseen storage failures securely
+// 			wrappedErr := fmt.Errorf("failed fetching user tracking identities across registration queries: %w", err)
+// 			app.internalServerError(w, r, wrappedErr)
+// 			return
+// 		}
+// 	}
+
+// 	// Variables to hold password reset context if needed
+// 	var plainResetTokenStr string
+// 	var responseResetToken *string
+
+// 	// 7. ROUTE CONTEXT ACCESS INTEGRITY MATRIX VALIDATION
+// 	if params.CodeType == "reset" {
+// 		// STRICT RULE: If user doesn't exist, OR exists but is "pending", deny access immediately
+// 		if !userExists || targetUser.Status == "pending" {
+// 			wrappedErr := fmt.Errorf("unauthorized password recovery validation branch execution intercepted for identity state (exists: %t)", userExists)
+// 			app.unauthorizedErrorResponse(w, r, wrappedErr, "The verification code provided is invalid or has expired")
+// 			return
+// 		}
+
+// 		// USER IS VALID AND COMPLETE: Generate the password reset token
+// 		// Generating a random secure token sequence (e.g., using a cryptographically secure helper)
+// 		plainResetTokenStr, err = generateRandomTokenString() // Returns a random hex/alphanumeric string
+// 		if err != nil {
+// 			wrappedErr := fmt.Errorf("failed generating secure random reset token: %w", err)
+// 			app.internalServerError(w, r, wrappedErr)
+// 			return
+// 		}
+
+// 		// Hash the token string to varchar(64) using your system standard (e.g., SHA-256 hex encoder)
+// 		hashedTokenStr := HashToken(plainResetTokenStr)
+
+// 		// Create token entity with explicit expiration lifespan (e.g., 10 minutes)
+// 		resetTokenModel := &store.ResetToken{
+// 			Token:     hashedTokenStr,
+// 			UserId:    targetUser.Id,
+// 			ExpiresAt: time.Now().Add(app.config.resetToken.exp),
+// 		}
+
+// 		// Persist to password_reset_tokens table. Your SQL statement inside should handle
+// 		// "ON CONFLICT (user_id) DO UPDATE" to preserve the clean 1:1 relationship state.
+// 		if err := app.store.ResetTokens.CreatePasswordResetToken(r.Context(), resetTokenModel); err != nil {
+// 			wrappedErr := fmt.Errorf("failed saving password reset token state to storage: %w", err)
+// 			app.internalServerError(w, r, wrappedErr)
+// 			return
+// 		}
+
+// 		// Map to a string pointer for the JSON response payload object
+// 		responseResetToken = &plainResetTokenStr
+
+// 	} else if params.CodeType == "register" {
+// 		// ORIGINAL FLOW: Only auto-provision a transient record during registration
+// 		if !userExists {
+// 			targetUser = &store.User{
+// 				PhoneNumber: payload.PhoneNumber,
+// 				Status:      "pending",
+// 				UserType:    "normal_user",
+// 			}
+
+// 			if err := app.store.Users.CreatePendingUser(r.Context(), targetUser); err != nil {
+// 				wrappedErr := fmt.Errorf("failed provisioning new pending registration state tracking profile: %w", err)
+// 				app.internalServerError(w, r, wrappedErr)
+// 				return
+// 			}
+// 		}
+// 	}
+
+// 	// 8. IMMEDIATE ONE-TIME PIN INVALIDATION (ANTI-REPLAY CLEANUP)
+// 	if err := app.store.Auth.DeleteVerificationCodeByPhoneAndType(r.Context(), payload.PhoneNumber, params.CodeType); err != nil {
+// 		wrappedErr := fmt.Errorf("failed executing immediate one-time '%s' code invalidation cleanup: %w", params.CodeType, err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 9. RESPONSE MAPPING & POINTER ENVELOPE STRUCTURING
+// 	var responseUserName *string
+// 	if targetUser.Status == "complete" {
+// 		userNameVal := targetUser.UserName
+// 		responseUserName = &userNameVal
+// 	}
+
+// 	responsePayload := VerifyCodeResponseData{
+// 		Id:         targetUser.Id,
+// 		UserStatus: targetUser.Status,
+// 		UserName:   responseUserName,
+// 		ResetToken: responseResetToken, // Will pass raw string if reset, or omit completely if register
+// 	}
+
+// 	if err := app.jsonResponse(w, http.StatusOK, "Verification code confirmed successfully", responsePayload); err != nil {
+// 		wrappedErr := fmt.Errorf("failed marshalling successful '%s' code validation payload stream to client: %w", params.CodeType, err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 	}
+// }
+
 // verifyCodeHandler godoc
 //
 //	@Summary		Verify SMS code context and state transition vectors
-//	@Description	Validates the inbound 6-digit cryptographic text PIN against localized storage hashes. If context matches 'register' and the visitor identity profiles do not exist, a baseline row is provisioned in a pending state. If context matches 'reset', the user status matrix is checked, and a unique, one-time alphanumeric password recovery token is initialized and returned.
+//	@Description	Validates the inbound 6-digit cryptographic text PIN against localized storage hashes. If a userId is passed, it links the verified phone number to the existing OAuth profile tracking row.
 //	@Tags			Auth
 //	@Accept			json
 //	@Produce		json
-//	@Param			codeType	path		string													true	"The verification workflow execution scope context"	Enums(register, reset)
+//	@Param			codeType	path		string													true	"The verification workflow execution scope context" Enums(register, reset)
 //	@Param			payload		body		VerifyCodeRequestPayload								true	"Verification token signature payload matching the customer's identity"
-//	@Success		200			{object}	EnvelopeSuccessResponse{data=VerifyCodeResponseData}	"Verification matched successfully. Data object yields 'resetToken' ONLY on reset context execution, and null/omitted string structures on registration branches"
-//	@Failure		400			{object}	EnvelopeErrorResponse									"Inbound request payload malformed or failed parameters structural criteria schema constraints"
-//	@Failure		401			{object}	EnvelopeErrorResponse									"The verification code provided is invalid, has passed its expiration lifespan, or access was denied by identity matrix constraints"
-//	@Failure		500			{object}	EnvelopeErrorResponse									"Unexpected state store database faults, context tracking timeouts, or internal token generation library dropouts"
+//	@Success		200			{object}	EnvelopeSuccessResponse{data=VerifyCodeResponseData}	"Verification matched successfully."
+//	@Failure		400			{object}	EnvelopeErrorResponse									"Inbound request payload malformed"
+//	@Failure		401			{object}	EnvelopeErrorResponse									"The verification code provided is invalid or expired"
+//	@Failure		500			{object}	EnvelopeErrorResponse									"Unexpected database faults"
 //	@Router			/v1/auth/verify-code/{codeType} [post]
 func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request) {
-	// 1. Initialize an instance of your globally defined struct
 	var params VerifyCodeRequestParams
 
-	// 2. Extract the route path variable and normalize it to lowercase
 	rawCodeType := chi.URLParam(r, "codeType")
 	params.CodeType = strings.ToLower(rawCodeType)
 
-	// 3. Execute your standard struct evaluation logic
 	if err := Validate.Struct(params); err != nil {
 		wrappedErr := fmt.Errorf("invalid route parameters context: %w", err)
 		app.badRequestResponse(w, r, wrappedErr)
 		return
 	}
-	var payload VerifyCodeRequestPayload
 
+	var payload VerifyCodeRequestPayload
 	if err := readJSON(w, r, &payload); err != nil {
 		wrappedErr := fmt.Errorf("failed parsing/reading inbound verification request JSON payload: %w", err)
 		app.badRequestResponse(w, r, wrappedErr)
@@ -252,20 +449,13 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 	}
 
 	// 1. EVALUATE SMS CODE EXISTENCE & CONTEXT MATRIX
-	// Lookup the verification record isolated by both phone number and operational code type
 	existingCode, err := app.store.Auth.GetVerificationCodeByPhoneAndType(r.Context(), payload.PhoneNumber, params.CodeType)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			// Include the specific codeType context in the wrapped error for internal debugging logs
 			wrappedErr := fmt.Errorf("no verification record found for phone number under context '%s': %w", params.CodeType, err)
-
-			// Return a clean, security-conscious message to the user.
-			// (We explicitly avoid telling the client *why* it failed to prevent phone-enumeration scanning)
 			app.unauthorizedErrorResponse(w, r, wrappedErr, "The verification code is invalid or has expired")
 			return
 		}
-
-		// Handle database connectivity or context deadline issues
 		wrappedErr := fmt.Errorf("database query failure during verification state lookup for %s: %w", params.CodeType, err)
 		app.internalServerError(w, r, wrappedErr)
 		return
@@ -273,7 +463,6 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 
 	// 2. ENFORCE TEMPORAL EXPIRATION LIFESPAN
 	if time.Now().After(existingCode.ExpiresAt) {
-		// FIX: Use an isolated cleanup routine targeting both phone and code type
 		err := app.store.Auth.DeleteVerificationCodeByPhoneAndType(r.Context(), payload.PhoneNumber, params.CodeType)
 		if err != nil {
 			wrappedErr := fmt.Errorf("failed executing deletion cleanup of expired '%s' verification code: %w", params.CodeType, err)
@@ -281,109 +470,114 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 			return
 		}
 
-		// Track a clearly contextualized error stack internally for your telemetry dashboards
 		logErr := fmt.Errorf("the '%s' verification code record exists but has passed its expiration lifespan", params.CodeType)
 		app.unauthorizedErrorResponse(w, r, logErr, "The verification code provided is invalid or has expired")
 		return
 	}
 
+	// 3. CRYPTOGRAPHIC PIN MATCH CHECK
 	inputHashStr := HashToken(payload.Code)
-
 	if existingCode.Code != inputHashStr {
-		// Wrap a descriptive log error for yourself
 		wrappedErr := fmt.Errorf("user payload code hash mismatch against stored token")
-
-		// Pass the wrapped error to your terminal, and a secure generic text to the client
 		app.unauthorizedErrorResponse(w, r, wrappedErr, "The verification code provided is invalid or has expired")
 		return
 	}
 
-	// 2. IDENTITY TRANSITION SYSTEM (PENDING VS LOGGED IN STATE MANAGEMENT)
 	var targetUser *store.User
-	userExists := true
-
-	// Look up if a record exists for this phone number in our users directory
-	targetUser, err = app.store.Users.GetByPhone(r.Context(), payload.PhoneNumber)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			// Explicit state marker tracking that this is a completely new visitor
-			userExists = false
-		} else {
-			// Log unforeseen storage failures securely
-			wrappedErr := fmt.Errorf("failed fetching user tracking identities across registration queries: %w", err)
-			app.internalServerError(w, r, wrappedErr)
-			return
-		}
-	}
-
-	// Variables to hold password reset context if needed
 	var plainResetTokenStr string
 	var responseResetToken *string
 
-	// 7. ROUTE CONTEXT ACCESS INTEGRITY MATRIX VALIDATION
+	// 4. ROUTE EXECUTION MATRIX VALIDATION
 	if params.CodeType == "reset" {
-		// STRICT RULE: If user doesn't exist, OR exists but is "pending", deny access immediately
-		if !userExists || targetUser.Status == "pending" {
-			wrappedErr := fmt.Errorf("unauthorized password recovery validation branch execution intercepted for identity state (exists: %t)", userExists)
-			app.unauthorizedErrorResponse(w, r, wrappedErr, "The verification code provided is invalid or has expired")
-			return
-		}
-
-		// USER IS VALID AND COMPLETE: Generate the password reset token
-		// Generating a random secure token sequence (e.g., using a cryptographically secure helper)
-		plainResetTokenStr, err = generateRandomTokenString() // Returns a random hex/alphanumeric string
+		// Strict Rule: Password recovery demands that a complete user must already exist for this phone number
+		targetUser, err = app.store.Users.GetByPhone(r.Context(), payload.PhoneNumber)
 		if err != nil {
-			wrappedErr := fmt.Errorf("failed generating secure random reset token: %w", err)
-			app.internalServerError(w, r, wrappedErr)
+			if errors.Is(err, store.ErrNotFound) {
+				app.unauthorizedErrorResponse(w, r, err, "The verification code provided is invalid or has expired")
+			} else {
+				app.internalServerError(w, r, fmt.Errorf("failed fetching identity fields: %w", err))
+			}
 			return
 		}
 
-		// Hash the token string to varchar(64) using your system standard (e.g., SHA-256 hex encoder)
-		hashedTokenStr := HashToken(plainResetTokenStr)
+		if targetUser.Status == "pending" {
+			app.unauthorizedErrorResponse(w, r, fmt.Errorf("denied access trace on pending user recovery profile attempt"), "The verification code provided is invalid or has expired")
+			return
+		}
 
-		// Create token entity with explicit expiration lifespan (e.g., 10 minutes)
+		// User profile is verified. Generate the dynamic password reset verification token
+		plainResetTokenStr, err = generateRandomTokenString()
+		if err != nil {
+			app.internalServerError(w, r, fmt.Errorf("failed generating secure random reset token: %w", err))
+			return
+		}
+
+		hashedTokenStr := HashToken(plainResetTokenStr)
 		resetTokenModel := &store.ResetToken{
 			Token:     hashedTokenStr,
 			UserId:    targetUser.Id,
 			ExpiresAt: time.Now().Add(app.config.resetToken.exp),
 		}
 
-		// Persist to password_reset_tokens table. Your SQL statement inside should handle
-		// "ON CONFLICT (user_id) DO UPDATE" to preserve the clean 1:1 relationship state.
 		if err := app.store.ResetTokens.CreatePasswordResetToken(r.Context(), resetTokenModel); err != nil {
-			wrappedErr := fmt.Errorf("failed saving password reset token state to storage: %w", err)
-			app.internalServerError(w, r, wrappedErr)
+			app.internalServerError(w, r, fmt.Errorf("failed saving password reset token state: %w", err))
 			return
 		}
 
-		// Map to a string pointer for the JSON response payload object
 		responseResetToken = &plainResetTokenStr
 
 	} else if params.CodeType == "register" {
-		// ORIGINAL FLOW: Only auto-provision a transient record during registration
-		if !userExists {
-			targetUser = &store.User{
-				PhoneNumber: payload.PhoneNumber,
-				Status:      "pending",
-				UserType:    "normal_user",
+		
+		// If an explicit ID is sent by the frontend, map phone to the existing OAuth profile row
+		if payload.UserId != nil && *payload.UserId > 0 {
+			targetUser, err = app.store.Users.GetById(r.Context(), *payload.UserId)
+			if err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					app.badRequestResponse(w, r, fmt.Errorf("targeted onboarding user profile tracking record context not found"))
+				} else {
+					app.internalServerError(w, r, fmt.Errorf("failed fetching user by tracking id: %w", err))
+				}
+				return
 			}
 
-			if err := app.store.Users.CreatePendingUser(r.Context(), targetUser); err != nil {
-				wrappedErr := fmt.Errorf("failed provisioning new pending registration state tracking profile: %w", err)
-				app.internalServerError(w, r, wrappedErr)
+			targetUser.PhoneNumber = payload.PhoneNumber
+			
+			if err := app.store.Users.UpdateUserPhoneNumber(r.Context(), targetUser.Id, targetUser.PhoneNumber); err != nil {
+				app.internalServerError(w, r, fmt.Errorf("failed assigning verified phone mapping parameters onto profile rows: %w", err))
 				return
+			}
+
+		} else {
+			// ──> ELSE BLOCK: Traditional flow runs only when no ID is sent by the frontend
+			targetUser, err = app.store.Users.GetByPhone(r.Context(), payload.PhoneNumber)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				app.internalServerError(w, r, fmt.Errorf("failed querying users directory tracking blocks: %w", err))
+				return
+			}
+
+			// If no record exists for this phone number, provision a brand new pending profile row
+			if errors.Is(err, store.ErrNotFound) {
+				targetUser = &store.User{
+					PhoneNumber: payload.PhoneNumber,
+					Status:      "pending",
+					UserType:    "normal_user",
+				}
+
+				if err := app.store.Users.CreatePendingUser(r.Context(), targetUser); err != nil {
+					app.internalServerError(w, r, fmt.Errorf("failed provisioning new pending registration state tracking profile: %w", err))
+					return
+				}
 			}
 		}
 	}
 
-	// 8. IMMEDIATE ONE-TIME PIN INVALIDATION (ANTI-REPLAY CLEANUP)
+	// 5. IMMEDIATE ONE-TIME PIN INVALIDATION (ANTI-REPLAY CLEANUP)
 	if err := app.store.Auth.DeleteVerificationCodeByPhoneAndType(r.Context(), payload.PhoneNumber, params.CodeType); err != nil {
-		wrappedErr := fmt.Errorf("failed executing immediate one-time '%s' code invalidation cleanup: %w", params.CodeType, err)
-		app.internalServerError(w, r, wrappedErr)
+		app.internalServerError(w, r, fmt.Errorf("failed executing immediate one-time '%s' code invalidation cleanup: %w", params.CodeType, err))
 		return
 	}
 
-	// 9. RESPONSE MAPPING & POINTER ENVELOPE STRUCTURING
+	// 6. RESPONSE MAPPING & STRUCTURING
 	var responseUserName *string
 	if targetUser.Status == "complete" {
 		userNameVal := targetUser.UserName
@@ -394,12 +588,11 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 		Id:         targetUser.Id,
 		UserStatus: targetUser.Status,
 		UserName:   responseUserName,
-		ResetToken: responseResetToken, // Will pass raw string if reset, or omit completely if register
+		ResetToken: responseResetToken,
 	}
 
 	if err := app.jsonResponse(w, http.StatusOK, "Verification code confirmed successfully", responsePayload); err != nil {
-		wrappedErr := fmt.Errorf("failed marshalling successful '%s' code validation payload stream to client: %w", params.CodeType, err)
-		app.internalServerError(w, r, wrappedErr)
+		app.internalServerError(w, r, fmt.Errorf("failed marshalling successful code validation payload stream: %w", err))
 	}
 }
 
@@ -822,13 +1015,13 @@ func (app *application) googleLoginHandler(w http.ResponseWriter, r *http.Reques
 // googleCallbackHandler godoc
 //
 //	@Summary		Handle Google OAuth Callback Verification
-//	@Description	Receives the short-lived authorization code from Google, exchanges it for identity tokens, evaluates the registration state matrix, auto-creates pending users, and issues JWT sessions or forces profile redirection loops.
+//	@Description	Receives the short-lived authorization code from Google, exchanges it for identity tokens, evaluates the registration state matrix, and returns a JSON session payload or registration pending metrics.
 //	@Tags			Auth
 //	@Produce		json
-//	@Success		200	{object}	EnvelopeSuccessResponse	"Login successful. JWT issued."
-//	@Success		302	"Redirects browser to /signup-complete if account is pending or brand new"
-//	@Failure		400	{object}	EnvelopeErrorResponse	"Missing authorization parameter parameters"
-//	@Failure		500	{object}	EnvelopeErrorResponse	"Internal server error or identity exchange mutation fault"
+//	@Success		200	{object}	EnvelopeSuccessResponse{data=GoogleOAuthResponseData}		"Login successful. JWT issued."
+//	@Success		201	{object}	EnvelopeSuccessResponse{data=OAuthSignupPendingResponse}	"New profile initialized successfully. Redirect to completion step required."
+//	@Failure		400	{object}	EnvelopeErrorResponse										"Missing authorization parameter parameters or CSRF security state breach"
+//	@Failure		500	{object}	EnvelopeErrorResponse										"Internal server error or identity exchange mutation fault"
 //	@Router			/v1/auth/google/callback [get]
 func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -960,25 +1153,38 @@ func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Req
 		finalUserID = newUser.Id
 
 		app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserID)
+		
+		responseData := OAuthSignupPendingResponse{
+			UserId: finalUserID,
+			Status: newUser.Status,
+		}
 
-		// 3. Redirect to frontend traditional profile-completion step
-		redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
-		http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
+		// 3. Return the JSON payload with an HTTP 201 Created status
+		if err := app.jsonResponse(w, http.StatusCreated, "New user tracking profile initialized successfully", responseData); err != nil {
+			app.internalServerError(w, r, err)
+		}
 		return
 	}
 
 	// Extract details if the tracking row already existed
-	finalUserID = oauthAccount.UserId
+    finalUserID = oauthAccount.UserId
 
-	// CONDITION B: GOOGLE RECORD EXISTS, BUT THE CORE PROFILE STATUS IS STILL PENDING
-	if oauthAccount.UserStatus == "pending" {
-		app.logger.Infow("returning pending registration tracker caught, re-blocking session and redirecting", "user_id", finalUserID)
+    // CONDITION B: GOOGLE RECORD EXISTS, BUT THE CORE PROFILE STATUS IS STILL PENDING
+    if oauthAccount.UserStatus == "pending" {
+        app.logger.Infow("returning pending registration tracker caught", "user_id", finalUserID)
 
-		// Bounce them back to the traditional signup-completion wizard
-		redirectURI := fmt.Sprintf("http://localhost:3000/signup-complete?userId=%d", finalUserID)
-		http.Redirect(w, r, redirectURI, http.StatusTemporaryRedirect)
-		return
-	}
+        // Structure the response payload using your named struct instead of redirecting
+        responseData := OAuthSignupPendingResponse{
+            UserId: finalUserID,
+            Status: oauthAccount.UserStatus, // will be "pending"
+        }
+
+        // Return the JSON payload with an HTTP 200 OK status
+        if err := app.jsonResponse(w, http.StatusOK, "Existing user registration profile is still pending completion", responseData); err != nil {
+            app.internalServerError(w, r, err)
+        }
+        return
+    }
 
 	// CONDITION C: GOOGLE RECORD EXISTS AND IS FULLY COMPLETE
 	app.logger.Infow("user identity successfully resolved and authorized via google track", "user_id", finalUserID)
