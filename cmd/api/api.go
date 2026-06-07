@@ -129,6 +129,7 @@ func (app *application) mount() http.Handler {
 		    r.Post("/change-phone/verify", app.verifyPhoneChangeHandler)
 			r.Post("/change-password/request", app.requestPasswordChangeCodeHandler)
 			r.Post("/change-password/confirm", app.confirmPasswordChangeHandler)
+			r.Delete("/", app.deleteAccountDirectHandler)
 		})
 
 		// 1. ISOLATED ROUTE GROUP FOR TANKS RESOURCE PERIMETER

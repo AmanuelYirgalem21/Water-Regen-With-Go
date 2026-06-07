@@ -300,3 +300,28 @@ func (s *UserStore) UpdateUserPhoneNumber(ctx context.Context, id int64, phoneNu
 
 	return nil
 }
+
+// DeleteUser completely purges an existing user profile record from the database using its primary identity key identifier.
+func (s *UserStore) DeleteUser(ctx context.Context, id int64) error {
+	query := `
+		DELETE FROM users
+		WHERE id = $1;
+	`
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	result, err := s.db.ExecContext(ctx, query, id)
+	if err != nil {
+		return err
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrNotFound
+	}
+
+	return nil
+}

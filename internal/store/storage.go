@@ -30,6 +30,7 @@ type Storage struct {
 		ResetPassword(context.Context, int64, string) error
 		CreateOAuthBaseUser(context.Context, *User) error
 		UpdateUserPhoneNumber(context.Context, int64, string) error
+		DeleteUser(context.Context, int64) error
 	}
 	RefreshTokens interface {
 		CreateRefreshToken(context.Context, *RefreshToken) error

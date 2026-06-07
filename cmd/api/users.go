@@ -373,3 +373,34 @@ func (app *application) confirmPasswordChangeHandler(w http.ResponseWriter, r *h
 		app.internalServerError(w, r, err)
 	}
 }
+
+// deleteAccountDirectHandler godoc
+//
+//	@Summary		Permanently Purge User Account Immediately
+//	@Description	Extracts the logged-in user's identity from the context memory token and completely deletes their row record from the database. No confirmation codes or extra payloads required. This action is completely irreversible.
+//	@Tags			Users
+//	@Produce		json
+//	@Success		200	{object}	EnvelopeSuccessResponse	"Your account has been permanently removed from our systems."
+//	@Failure		500	{object}	EnvelopeErrorResponse	"Unexpected internal storage error or database mutation fault"
+//	@Security		BearerAuth
+//	@Router			/v1/users [delete]
+func (app *application) deleteAccountDirectHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	
+	// Extract the authenticated caller's identity context matrix
+	user := app.getUserFromContext(r)
+
+	// Execute the final database row removal operation directly
+	err := app.store.Users.DeleteUser(ctx, user.Id)
+	if err != nil {
+		app.internalServerError(w, r, fmt.Errorf("failed completely purging user row record from core tables: %w", err))
+		return
+	}
+
+	app.logger.Errorw("account permanently deleted from system data cores via direct call", "user_id", user.Id)
+	
+	// Return clean success payload response
+	if err := app.jsonResponse(w, http.StatusOK, "Your account has been permanently removed from our systems.", nil); err != nil {
+		app.internalServerError(w, r, err)
+	}
+}
