@@ -121,6 +121,14 @@ func (app *application) mount() http.Handler {
 			r.Get("/google/callback", app.googleCallbackHandler)
 		})
 
+		r.Route("/users", func(r chi.Router) {
+			r.Use(app.AuthTokenMiddleware)
+			r.Use(app.RequireRole("normal_user"))
+
+			r.Post("/change-phone/request", app.requestPhoneChangeHandler)
+		    r.Post("/change-phone/verify", app.verifyPhoneChangeHandler)
+		})
+
 		// 1. ISOLATED ROUTE GROUP FOR TANKS RESOURCE PERIMETER
 		r.Route("/tanks", func(r chi.Router) {
 			r.Use(app.AuthTokenMiddleware)
