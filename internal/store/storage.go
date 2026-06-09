@@ -45,6 +45,9 @@ type Storage struct {
 		GetOAuthAccountByProviderDetails(context.Context, string, string) (*AuthenticatedOAuthAccount, error)
 		CreateOAuthMapping(context.Context, *UserOAuthAccount) error
 		RegisterNewOAuthUser(ctx context.Context, user *User, mapping *UserOAuthAccount) error
+		GetOAuthAccountByLocalUserID(context.Context, string, int64) (*AuthenticatedOAuthAccount, error)
+		LinkOAuthToExistingUser(context.Context, *UserOAuthAccount) error
+		DeleteOAuthLink(context.Context, int64, string) error
 	}
 	Tanks interface {
 		CreateWithInitialHusbandryData(context.Context, *TankAtCreation) error

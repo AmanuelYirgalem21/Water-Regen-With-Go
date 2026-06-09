@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+	"encoding/json"
+	"net/url"
+	"strings"
 
 	"github.com/waterregen/backend/internal/store"
 
@@ -24,6 +27,10 @@ type VerifyPhoneChangePayload struct {
 type ConfirmPasswordChangePayload struct {
 	NewPassword string `json:"newPassword" validate:"required,min=8,max=20,customPassword"`
 	Code        string `json:"code" validate:"required,len=6,numeric"`
+}
+
+type LinkOAuthPayload struct {
+    AccessToken string `json:"accessToken" validate:"required"`
 }
 
 // 2. HANDLER IMPLEMENTATIONS
@@ -401,6 +408,154 @@ func (app *application) deleteAccountDirectHandler(w http.ResponseWriter, r *htt
 	
 	// Return clean success payload response
 	if err := app.jsonResponse(w, http.StatusOK, "Your account has been permanently removed from our systems.", nil); err != nil {
+		app.internalServerError(w, r, err)
+	}
+}
+
+
+// linkGoogleOAuthHandler godoc
+//
+//	@Summary		Link Google OAuth to Existing Account
+//	@Description	Accepts a valid Google access token from an authenticated user, verifies it, checks if the Google account is already linked elsewhere, and creates a local social link with linked_during_signup set to false.
+//	@Tags			Users
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		LinkOAuthPayload	true	"Google access token payload"
+//	@Success		200		{object}	EnvelopeSuccessResponse	"Google account linked successfully"
+//	@Failure		400		{object}	EnvelopeErrorResponse	"Google account already linked or invalid token"
+//	@Failure		500		{object}	EnvelopeErrorResponse	"Database connection or mutation fault"
+//	@Security		BearerAuth
+//	@Router			/v1/users/oauth/link [post]
+func (app *application) linkGoogleOAuthHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user := app.getUserFromContext(r)
+
+	var payload LinkOAuthPayload
+	if err := readJSON(w, r, &payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("failed parsing link payload: %w", err))
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("payload validation failed: %w", err))
+		return
+	}
+
+	token := strings.TrimSpace(payload.AccessToken)
+	if strings.HasPrefix(strings.ToLower(token), "bearer ") {
+		token = strings.TrimSpace(token[7:])
+	}
+
+	if token == "" {
+		app.badRequestResponse(w, r, errors.New("access token cannot be empty"))
+		return
+	}
+
+	// 1. VERIFY GOOGLE ACCESS TOKEN
+	verifyURL := fmt.Sprintf("https://www.googleapis.com/oauth2/v3/userinfo?access_token=%s", url.QueryEscape(token))
+	resp, err := http.Get(verifyURL)
+	if err != nil {
+		app.internalServerError(w, r, fmt.Errorf("failed reaching google verification servers: %w", err))
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		app.badRequestResponse(w, r, fmt.Errorf("google verification endpoint rejected token status: %d", resp.StatusCode))
+		return
+	}
+
+	var googleProfile GoogleProfile
+	if err := json.NewDecoder(resp.Body).Decode(&googleProfile); err != nil {
+		app.internalServerError(w, r, fmt.Errorf("failed to decode google profile data: %w", err))
+		return
+	}
+
+	// 2. CONSTRAINT CHECK: Is this Google profile string already claimed anywhere?
+	existingLink, err := app.store.OAuth.GetOAuthAccountByProviderDetails(ctx, "google", googleProfile.GoogleID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		app.internalServerError(w, r, fmt.Errorf("database lookup validation error: %w", err))
+		return
+	}
+
+	if existingLink != nil {
+		if existingLink.UserId == user.Id {
+			app.badRequestResponse(w, r, errors.New("this specific google account is already linked to your profile"))
+		} else {
+			app.badRequestResponse(w, r, errors.New("this google account is already associated with another user profile"))
+		}
+		return
+	}
+
+	// 3. EXECUTE SAFELY WITH OUR NEW MAPPER
+	newOAuthLink := &store.UserOAuthAccount{
+		UserId:             user.Id,
+		Provider:           "google",
+		ProviderUserId:     googleProfile.GoogleID,
+		LinkedDuringSignup: false, // Post-signup linkage
+	}
+
+	err = app.store.OAuth.LinkOAuthToExistingUser(ctx, newOAuthLink)
+	if err != nil {
+		app.internalServerError(w, r, fmt.Errorf("failed creating social account ledger link entry: %w", err))
+		return
+	}
+
+	app.logger.Infow("successfully connected google account identity map link", "user_id", user.Id)
+
+	if err := app.jsonResponse(w, http.StatusOK, "Google account linked to your profile successfully", nil); err != nil {
+		app.internalServerError(w, r, err)
+	}
+}
+
+// unlinkGoogleOAuthHandler godoc
+//
+//	@Summary		Unlink Google OAuth from Account
+//	@Description	Evaluates structural constraints on the current active user's social mappings. Prevents unlinking if the Google connection was created during registration, or if removing it leaves the user without an active password/phone login fallback path.
+//	@Tags			Users
+//	@Produce		json
+//	@Success		200	{object}	EnvelopeSuccessResponse	"Google account unlinked successfully"
+//	@Failure		400	{object}	EnvelopeErrorResponse	"Business constraint violation (e.g. registered via google or no password fallback)"
+//	@Failure		500	{object}	EnvelopeErrorResponse	"Database transaction breakdown"
+//	@Security		BearerAuth
+//	@Router			/v1/users/oauth/unlink [post]
+func (app *application) unlinkGoogleOAuthHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user := app.getUserFromContext(r)
+
+	// 1. LOOKUP: Using internal user.Id row mapping key directly
+	oauthAccount, err := app.store.OAuth.GetOAuthAccountByLocalUserID(ctx, "google", user.Id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			app.badRequestResponse(w, r, errors.New("no active google social connection map row detected on your profile"))
+			return
+		}
+		app.internalServerError(w, r, fmt.Errorf("failed fetching user social configuration maps: %w", err))
+		return
+	}
+
+	// 2. CONSTRAINT GUARD A: Block unlinking if created during sign-up
+	if oauthAccount.LinkedDuringSignup {
+		app.badRequestResponse(w, r, errors.New("accounts created using google sign-in cannot detach their primary social identifier connection"))
+		return
+	}
+
+	// 3. CONSTRAINT GUARD B: Safety protection against locking themselves out completely
+	if user.PasswordHash == "" && user.PhoneNumber == "" {
+		app.badRequestResponse(w, r, errors.New("cannot unlink account. you must configure an alternate password or phone credential path first"))
+		return
+	}
+
+	// 4. PERSISTENT MUTATION PURGE
+	err = app.store.OAuth.DeleteOAuthLink(ctx, user.Id, "google")
+	if err != nil {
+		app.internalServerError(w, r, fmt.Errorf("failed purging social link data matrices: %w", err))
+		return
+	}
+
+	app.logger.Infow("successfully severed google account connection block mapping", "user_id", user.Id)
+
+	if err := app.jsonResponse(w, http.StatusOK, "Google account unlinked from your profile successfully", nil); err != nil {
 		app.internalServerError(w, r, err)
 	}
 }

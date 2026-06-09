@@ -82,20 +82,62 @@ type ResetPasswordRequestPayload struct {
 	Password   string `json:"password" validate:"required,min=8,max=20,customPassword"`
 }
 
-// GoogleTokenResponse maps the outbound token exchange payload returned by Google
-type GoogleTokenResponse struct {
-	AccessToken string `json:"access_token"`
-	IdToken     string `json:"id_token"`
-	ExpiresIn   int    `json:"expires_in"`
-	TokenType   string `json:"token_type"`
-}
+// // GoogleTokenResponse maps the outbound token exchange payload returned by Google
+// type GoogleTokenResponse struct {
+// 	AccessToken string `json:"access_token"`
+// 	IdToken     string `json:"id_token"`
+// 	ExpiresIn   int    `json:"expires_in"`
+// 	TokenType   string `json:"token_type"`
+// }
 
-// GoogleUserInfo maps the identity metadata profile returned by Google's resource server
-type GoogleUserInfo struct {
-	Sub           string `json:"sub"` // Google's permanent, unique user identifier string
-	Email         string `json:"email"`
-	Name          string `json:"name"`
-	VerifiedEmail bool   `json:"verified_email"`
+// // GoogleUserInfo maps the identity metadata profile returned by Google's resource server
+// type GoogleUserInfo struct {
+// 	Sub           string `json:"sub"` // Google's permanent, unique user identifier string
+// 	Email         string `json:"email"`
+// 	Name          string `json:"name"`
+// 	VerifiedEmail bool   `json:"verified_email"`
+// }
+
+// type OAuthSignupPendingResponse struct {
+// 	UserId int64  `json:"userId"`
+// 	Status string `json:"status"`
+// }
+
+// type GoogleOAuthResponseData = LoginResponseData
+
+// -----------------------------
+// type GoogleMobileCallbackPayload struct {
+// 	Code string `json:"code" validate:"required"`
+// }
+
+// type OAuthSignupPendingResponse struct {
+// 	UserId int64  `json:"userId"`
+// 	Status string `json:"status"`
+// }
+
+// type GoogleTokenResponse struct {
+// 	AccessToken string `json:"access_token"`
+// 	IdToken     string `json:"id_token"`
+// 	ExpiresIn   int    `json:"expires_in"`
+// 	TokenType   string `json:"token_type"`
+// }
+
+// type GoogleUserInfo struct {
+// 	Sub           string `json:"sub"`
+// 	Email         string `json:"email"`
+// 	Name          string `json:"name"`
+// 	VerifiedEmail bool   `json:"verified_email"`
+// }
+
+// type GoogleOAuthResponseData struct {
+// 	Id           int64  `json:"id"`
+// 	AccessToken  string `json:"accessToken"`
+// 	RefreshToken string `json:"refreshToken"`
+// 	UserType     string `json:"userType"`
+// }
+//----------------------------------
+type GoogleMobileCallbackPayload struct {
+	AccessToken string `json:"accessToken" validate:"required"`
 }
 
 type OAuthSignupPendingResponse struct {
@@ -103,7 +145,47 @@ type OAuthSignupPendingResponse struct {
 	Status string `json:"status"`
 }
 
-type GoogleOAuthResponseData = LoginResponseData
+type GoogleUserInfo struct {
+	Sub           string `json:"sub"`
+	Email         string `json:"email"`
+	Name          string `json:"name"`
+	VerifiedEmail bool   `json:"verified_email"`
+}
+
+type GoogleOAuthResponseData struct {
+	Id           int64  `json:"id"`
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+	UserType     string `json:"userType"`
+}
+//--------------------------------
+// GoogleAuthPayload handles what the mobile app sends us
+type GoogleAuthPayload struct {
+	AccessToken string `json:"accessToken" validate:"required"`
+}
+
+// PendingUserResponse handles users who haven't completed onboarding
+type PendingUserResponse struct {
+	UserID int64  `json:"userId"`
+	Status string `json:"status"`
+}
+
+// GoogleProfile holds the data we get back from Google's servers
+type GoogleProfile struct {
+	GoogleID      string `json:"sub"`
+	Email         string `json:"email"`
+	Name          string `json:"name"`
+	EmailVerified bool   `json:"verified_email"`
+}
+
+// LoginResponse handles our own application tokens for active users
+type LoginResponse struct {
+	UserID       int64  `json:"id"`
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+	UserType     string `json:"userType"`
+}
+//--------------------------------
 
 // SendCodeHandler Dispatches real physical verification tokens across external vendor channels
 //
@@ -963,275 +1045,819 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-// googleLoginHandler godoc
+// // googleLoginHandler godoc
+// //
+// //	@Summary		Initiate Google OAuth Handshake Redirection
+// //	@Description	Generates a secure, short-lived cryptographic state parameter to protect against CSRF, constructs the Google authorization URL using nested config properties, and issues a 302 redirect.
+// //	@Tags			Auth
+// //	@Produce		json
+// //	@Success		302	"Redirects browser to accounts.google.com"
+// //	@Failure		500	{object}	EnvelopeErrorResponse	"State generation failure"
+// //	@Router			/v1/auth/google/login [get]
+// func (app *application) googleLoginHandler(w http.ResponseWriter, r *http.Request) {
+// 	// 1. GENERATE SECURE STATE USING YOUR EXISTING UTILITY
+// 	stateToken, err := generateRandomTokenString()
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed generating cryptographically secure state token: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// NEW: SAVE THE STATE IN A SECURE, SHORT-LIVED COOKIE BEFORE REDIRECTING
+// 	http.SetCookie(w, &http.Cookie{
+// 		Name:     "oauth_state",
+// 		Value:    stateToken,
+// 		Path:     "/",
+// 		MaxAge:   600,                  // 10 minutes is plenty of time to log in
+// 		HttpOnly: true,                 // Crucial: Frontend JavaScript cannot steal this cookie
+// 		Secure:   true,                 // In production, cookie only travels over HTTPS
+// 		SameSite: http.SameSiteLaxMode, // Protects cookie tracking context
+// 	})
+
+// 	// 2. CONSTRUCT THE OUTBOUND URL USING YOUR CFG STRUCTURE
+// 	googleAuthBaseURL := "https://accounts.google.com/o/oauth2/v2/auth"
+
+// 	params := url.Values{}
+// 	params.Set("client_id", app.config.oauth.google.clientID)
+// 	params.Set("redirect_uri", app.config.oauth.google.redirectURL)
+// 	params.Set("response_type", "code")
+// 	params.Set("scope", "openid profile email")
+// 	params.Set("state", stateToken) // Google will return this exact string back to us
+// 	params.Set("access_type", "offline")
+// 	params.Set("prompt", "select_account")
+
+// 	finalRedirectURL := fmt.Sprintf("%s?%s", googleAuthBaseURL, params.Encode())
+
+// 	app.logger.Infow("initiating google oauth redirect", "state", stateToken)
+
+// 	// 3. EXECUTE REDIRECT
+// 	http.Redirect(w, r, finalRedirectURL, http.StatusTemporaryRedirect)
+// }
+
+// // googleCallbackHandler godoc
+// //
+// //	@Summary		Handle Google OAuth Callback Verification
+// //	@Description	Receives the short-lived authorization code from Google, exchanges it for identity tokens, evaluates the registration state matrix, and returns a JSON session payload or registration pending metrics.
+// //	@Tags			Auth
+// //	@Produce		json
+// //	@Success		200	{object}	EnvelopeSuccessResponse{data=GoogleOAuthResponseData}		"Login successful. JWT issued."
+// //	@Success		201	{object}	EnvelopeSuccessResponse{data=OAuthSignupPendingResponse}	"New profile initialized successfully. Redirect to completion step required."
+// //	@Failure		400	{object}	EnvelopeErrorResponse										"Missing authorization parameter parameters or CSRF security state breach"
+// //	@Failure		500	{object}	EnvelopeErrorResponse										"Internal server error or identity exchange mutation fault"
+// //	@Router			/v1/auth/google/callback [get]
+// func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Request) {
+// 	ctx := r.Context()
+
+// 	// 1. EXTRACT URL PARAMETERS SENT BY GOOGLE
+// 	code := r.URL.Query().Get("code")
+// 	stateReceived := r.URL.Query().Get("state")
+
+// 	if code == "" {
+// 		app.badRequestResponse(w, r, errors.New("missing temporary authorization code parameter from google redirect payload"))
+// 		return
+// 	}
+
+// 	// 2. CRYPTOGRAPHIC STATE VALIDATION (No longer optional!)
+// 	// Retrieve the original state token we saved in the user's browser cookie
+// 	stateCookie, err := r.Cookie("oauth_state")
+// 	if err != nil {
+// 		app.badRequestResponse(w, r, errors.New("missing or expired security state cookie"))
+// 		return
+// 	}
+
+// 	// Strict check: Does the state from Google match the cookie?
+// 	if stateReceived == "" || stateReceived != stateCookie.Value {
+// 		app.badRequestResponse(w, r, errors.New("unauthorized security state mismatch: possible CSRF fraud detected"))
+// 		return
+// 	}
+
+// 	// 3. STATE CLEANUP
+// 	// Delete the state cookie instantly since it has served its security purpose
+// 	http.SetCookie(w, &http.Cookie{
+// 		Name:     "oauth_state",
+// 		Path:     "/",
+// 		MaxAge:   -1, // -1 tells the browser to wipe it from memory immediately
+// 		HttpOnly: true,
+// 		Secure:   true,
+// 	})
+
+// 	app.logger.Infow("google oauth security check passed, proceeding to token exchange", "code", code)
+
+// 	// 4. EXCHANGE THE AUTHORIZATION CODE FOR GOOGLE ACCESS TOKENS
+// 	tokenURL := "https://oauth2.googleapis.com/token"
+// 	formValues := url.Values{}
+// 	formValues.Set("client_id", app.config.oauth.google.clientID)
+// 	formValues.Set("client_secret", app.config.oauth.google.clientSecret)
+// 	formValues.Set("redirect_uri", app.config.oauth.google.redirectURL)
+// 	formValues.Set("code", code)
+// 	formValues.Set("grant_type", "authorization_code")
+
+// 	resp, err := http.PostForm(tokenURL, formValues)
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed executing direct back-channel token exchange handshake request with google: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+// 	defer resp.Body.Close()
+
+// 	if resp.StatusCode != http.StatusOK {
+// 		var errMap map[string]interface{}
+// 		_ = json.NewDecoder(resp.Body).Decode(&errMap)
+// 		wrappedErr := fmt.Errorf("google token exchange endpoint rejected payload with status code %d: %v", resp.StatusCode, errMap)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	var tokenData GoogleTokenResponse
+// 	if err := json.NewDecoder(resp.Body).Decode(&tokenData); err != nil {
+// 		wrappedErr := fmt.Errorf("failed decoding token response payload object stream from google servers: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 5. FETCH THE UNIQUE GOOGLE USER PROFILE METADATA USING THE RETRIEVED ACCESS TOKEN
+// 	userInfoURL := fmt.Sprintf("https://www.googleapis.com/oauth2/v3/userinfo?access_token=%s", url.QueryEscape(tokenData.AccessToken))
+// 	userResp, err := http.Get(userInfoURL)
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed executing profile request to google resource service: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+// 	defer userResp.Body.Close()
+
+// 	if userResp.StatusCode != http.StatusOK {
+// 		wrappedErr := fmt.Errorf("failed retrieving google user info metadata profile, resource status code: %d", userResp.StatusCode)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	var googleUser GoogleUserInfo
+// 	if err := json.NewDecoder(userResp.Body).Decode(&googleUser); err != nil {
+// 		wrappedErr := fmt.Errorf("failed decoding user info structure response context stream: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 6. EXECUTE YOUR SYSTEM EVALUATION MATRIX
+// 	// Scan your tracking table for this unique Google identifier 'sub'
+// 	oauthAccount, err := app.store.OAuth.GetOAuthAccountByProviderDetails(ctx, "google", googleUser.Sub)
+
+// 	if err != nil && !errors.Is(err, store.ErrNotFound) {
+// 		wrappedErr := fmt.Errorf("database pipeline lookup failure checking existing social tracking keys: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	var finalUserID int64
+
+// 	// CONDITION A: BRAND NEW VISITOR (Google account doesn't exist in our DB yet)
+// 	if errors.Is(err, store.ErrNotFound) {
+// 		// 1. Initialize the structs with required business parameters
+// 		newUser := &store.User{
+// 			Status: "pending", // System baseline default status
+// 		}
+
+// 		newOAuthMapping := &store.UserOAuthAccount{
+// 			Provider:           "google",
+// 			ProviderUserId:     googleUser.Sub,
+// 			LinkedDuringSignup: true, // Permanently lock the link down
+// 		}
+
+// 		// 2. Fire the encapsulated store transaction routine
+// 		err = app.store.OAuth.RegisterNewOAuthUser(ctx, newUser, newOAuthMapping)
+// 		if err != nil {
+// 			wrappedErr := fmt.Errorf("transaction pipeline failed executing profile initialization routines: %w", err)
+// 			app.internalServerError(w, r, wrappedErr)
+// 			return
+// 		}
+
+// 		// Capture the generated id populated by your RETURNING id database query
+// 		finalUserID = newUser.Id
+
+// 		app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserID)
+		
+// 		responseData := OAuthSignupPendingResponse{
+// 			UserId: finalUserID,
+// 			Status: newUser.Status,
+// 		}
+
+// 		// 3. Return the JSON payload with an HTTP 201 Created status
+// 		if err := app.jsonResponse(w, http.StatusCreated, "New user tracking profile initialized successfully", responseData); err != nil {
+// 			app.internalServerError(w, r, err)
+// 		}
+// 		return
+// 	}
+
+// 	// Extract details if the tracking row already existed
+//     finalUserID = oauthAccount.UserId
+
+//     // CONDITION B: GOOGLE RECORD EXISTS, BUT THE CORE PROFILE STATUS IS STILL PENDING
+//     if oauthAccount.UserStatus == "pending" {
+//         app.logger.Infow("returning pending registration tracker caught", "user_id", finalUserID)
+
+//         // Structure the response payload using your named struct instead of redirecting
+//         responseData := OAuthSignupPendingResponse{
+//             UserId: finalUserID,
+//             Status: oauthAccount.UserStatus, // will be "pending"
+//         }
+
+//         // Return the JSON payload with an HTTP 200 OK status
+//         if err := app.jsonResponse(w, http.StatusOK, "Existing user registration profile is still pending completion", responseData); err != nil {
+//             app.internalServerError(w, r, err)
+//         }
+//         return
+//     }
+
+// 	// CONDITION C: GOOGLE RECORD EXISTS AND IS FULLY COMPLETE
+// 	app.logger.Infow("user identity successfully resolved and authorized via google track", "user_id", finalUserID)
+
+// 	// 7.SECURE SECURITY LIFELINE GENERATION (JWT + COMPLIANT REFRESH PAIR)
+
+// 	userIDStr := fmt.Sprintf("%d", finalUserID)
+// 	accessToken, err := app.authenticator.GenerateToken(userIDStr, oauthAccount.UserType)
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed generating access validation token mapping frames: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	plainRefreshToken, err := generateRandomTokenString()
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed generating cryptographic security refresh entropy blocks: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	refreshHashStr := HashToken(plainRefreshToken)
+// 	refreshTokenExpiry := time.Now().Add(app.config.auth.refreshToken.exp)
+
+// 	refreshTokenModel := &store.RefreshToken{
+// 		UserId:    finalUserID,
+// 		TokenHash: refreshHashStr,
+// 		ExpiresAt: refreshTokenExpiry,
+// 	}
+
+// 	if err := app.store.RefreshTokens.CreateRefreshToken(r.Context(), refreshTokenModel); err != nil {
+// 		wrappedErr := fmt.Errorf("failed serialization persisting refresh token vector blocks: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 4. EMBARK DATA PACKETS OUT INTO LINE TRANSIT STREAM
+// 	responsePayload := GoogleOAuthResponseData{
+// 		Id:           finalUserID,
+// 		AccessToken:  accessToken,
+// 		RefreshToken: plainRefreshToken,
+// 		UserType:     oauthAccount.UserType, // Evaluates to 'complete'
+// 	}
+
+// 	if err := app.jsonResponse(w, http.StatusOK, "Google authentication authorized successfully. User session ready.", responsePayload); err != nil {
+// 		wrappedErr := fmt.Errorf("failed marshalling authenticated structural configuration stream packet: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 	}
+
+// }
+
+
+// // 2. HANDLER IMPLEMENTATION
+
+// // googleMobileCallbackHandler godoc
+// //
+// //	@Summary		Handle Google OAuth Code From Mobile App
+// //	@Description	Receives a short-lived authorization code caught by the mobile application, runs a direct back-channel token exchange with Google, evaluates local profile states, and returns either session tokens or pending parameters.
+// //	@Tags			Auth
+// //	@Accept			json
+// //	@Produce		json
+// //	@Param			payload	body		GoogleMobileCallbackPayload	true	"The authorization code captured by the mobile app deep link"
+// //	@Success		200		{object}	EnvelopeSuccessResponse{data=GoogleOAuthResponseData}		"Login successful. User session tokens ready."
+// //	@Success		201		{object}	EnvelopeSuccessResponse{data=OAuthSignupPendingResponse}	"New profile created. Mobile app must redirect to signup completion steps."
+// //	@Failure		400		{object}	EnvelopeErrorResponse										"Payload structure or validation constraints error"
+// //	@Failure		500		{object}	EnvelopeErrorResponse										"Internal token exchange or database transaction fault"
+// //	@Router			/v1/auth/google/callback [post]
+// func (app *application) googleMobileCallbackHandler(w http.ResponseWriter, r *http.Request) {
+// 	ctx := r.Context()
+
+// 	// 1. READ CODE PAYLOAD FROM MOBILE APP POST BODY
+// 	var payload GoogleMobileCallbackPayload
+// 	if err := readJSON(w, r, &payload); err != nil {
+// 		app.badRequestResponse(w, r, fmt.Errorf("failed parsing mobile token request payload: %w", err))
+// 		return
+// 	}
+
+// 	if err := Validate.Struct(payload); err != nil {
+// 		app.badRequestResponse(w, r, fmt.Errorf("payload validation constraints violated: %w", err))
+// 		return
+// 	}
+
+// 	app.logger.Infow("received mobile oauth code, initiating server back-channel exchange", "code", payload.Code)
+
+// 	// 2. EXCHANGE AUTHORIZATION CODE FOR GOOGLE METADATA TOKENS
+// 	tokenURL := "https://oauth2.googleapis.com/token"
+// 	formValues := url.Values{}
+// 	formValues.Set("client_id", app.config.oauth.google.clientID)
+// 	formValues.Set("client_secret", app.config.oauth.google.clientSecret)
+// 	formValues.Set("code", payload.Code)
+// 	formValues.Set("grant_type", "authorization_code")
+	
+// 	// CRITICAL: Must exactly match the redirect URI registered in Google Console for mobile clients
+// 	formValues.Set("redirect_uri", app.config.oauth.google.redirectURL)
+
+// 	resp, err := http.PostForm(tokenURL, formValues)
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed executing direct back-channel token exchange handshake request with google: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+// 	defer resp.Body.Close()
+
+// 	if resp.StatusCode != http.StatusOK {
+// 		var errMap map[string]interface{}
+// 		_ = json.NewDecoder(resp.Body).Decode(&errMap)
+// 		wrappedErr := fmt.Errorf("google token exchange endpoint rejected payload with status code %d: %v", resp.StatusCode, errMap)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	var tokenData GoogleTokenResponse
+// 	if err := json.NewDecoder(resp.Body).Decode(&tokenData); err != nil {
+// 		wrappedErr := fmt.Errorf("failed decoding token response payload object stream from google servers: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 3. FETCH USER IDENTITY METADATA VIA UNIQUE ACCESS BADGE
+// 	userInfoURL := fmt.Sprintf("https://www.googleapis.com/oauth2/v3/userinfo?access_token=%s", url.QueryEscape(tokenData.AccessToken))
+// 	userResp, err := http.Get(userInfoURL)
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed executing profile request to google resource service: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+// 	defer userResp.Body.Close()
+
+// 	if userResp.StatusCode != http.StatusOK {
+// 		wrappedErr := fmt.Errorf("failed retrieving google user info metadata profile, resource status code: %d", userResp.StatusCode)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	var googleUser GoogleUserInfo
+// 	if err := json.NewDecoder(userResp.Body).Decode(&googleUser); err != nil {
+// 		wrappedErr := fmt.Errorf("failed decoding user info structure response context stream: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 4. EXECUTE LOCAL ACCOUNT EVALUATION SYSTEM MATRIX
+// 	oauthAccount, err := app.store.OAuth.GetOAuthAccountByProviderDetails(ctx, "google", googleUser.Sub)
+// 	if err != nil && !errors.Is(err, store.ErrNotFound) {
+// 		wrappedErr := fmt.Errorf("database pipeline lookup failure checking existing social tracking keys: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	var finalUserID int64
+
+// 	// CONDITION A: BRAND NEW VISITOR (Registration Track)
+// 	if errors.Is(err, store.ErrNotFound) {
+// 		newUser := &store.User{
+// 			Status: "pending", // Baseline initialization tracking value
+// 		}
+
+// 		newOAuthMapping := &store.UserOAuthAccount{
+// 			Provider:           "google",
+// 			ProviderUserId:     googleUser.Sub,
+// 			LinkedDuringSignup: true,
+// 		}
+
+// 		err = app.store.OAuth.RegisterNewOAuthUser(ctx, newUser, newOAuthMapping)
+// 		if err != nil {
+// 			wrappedErr := fmt.Errorf("transaction pipeline failed executing profile initialization routines: %w", err)
+// 			app.internalServerError(w, r, wrappedErr)
+// 			return
+// 		}
+
+// 		finalUserID = newUser.Id
+// 		app.logger.Infow("new mobile profile initialized via google track, structural completion required", "user_id", finalUserID)
+
+// 		responseData := OAuthSignupPendingResponse{
+// 			UserId: finalUserID,
+// 			Status: newUser.Status,
+// 		}
+
+// 		// Returns 201 Created to instruct the mobile client to navigate to the phone collection layout screen
+// 		if err := app.jsonResponse(w, http.StatusCreated, "New user tracking profile initialized successfully", responseData); err != nil {
+// 			app.internalServerError(w, r, err)
+// 		}
+// 		return
+// 	}
+
+// 	// Extract target user mappings if found
+// 	finalUserID = oauthAccount.UserId
+
+// 	// CONDITION B: USER EXISTS BUT BASE PROFILE REGISTRATION IS STILL INCOMPLETE
+// 	if oauthAccount.UserStatus == "pending" {
+// 		app.logger.Infow("returning mobile pending registration tracker state", "user_id", finalUserID)
+
+// 		responseData := OAuthSignupPendingResponse{
+// 			UserId: finalUserID,
+// 			Status: oauthAccount.UserStatus,
+// 		}
+
+// 		if err := app.jsonResponse(w, http.StatusOK, "Existing user registration profile is still pending completion", responseData); err != nil {
+// 			app.internalServerError(w, r, err)
+// 		}
+// 		return
+// 	}
+
+// 	// CONDITION C: PROFILE VALID AND FULLY COMPLETE (Login Track)
+// 	app.logger.Infow("user identity successfully verified via mobile google flow", "user_id", finalUserID)
+
+// 	// 5. ISSUE APPLICATION SECURITY LIFELINE LIFECYCLES (JWT + REFRESH TOKEN PAIR)
+// 	userIDStr := fmt.Sprintf("%d", finalUserID)
+// 	accessToken, err := app.authenticator.GenerateToken(userIDStr, oauthAccount.UserType)
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed generating access validation token mapping frames: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	plainRefreshToken, err := generateRandomTokenString()
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed generating cryptographic security refresh entropy blocks: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	refreshHashStr := HashToken(plainRefreshToken)
+// 	refreshTokenExpiry := time.Now().Add(app.config.auth.refreshToken.exp)
+
+// 	refreshTokenModel := &store.RefreshToken{
+// 		UserId:    finalUserID,
+// 		TokenHash: refreshHashStr,
+// 		ExpiresAt: refreshTokenExpiry,
+// 	}
+
+// 	if err := app.store.RefreshTokens.CreateRefreshToken(ctx, refreshTokenModel); err != nil {
+// 		wrappedErr := fmt.Errorf("failed serialization persisting refresh token vector blocks: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 6. RETURN RESPONSIVE SESSION METRICS PACKETS TO MOBILE ENGINE
+// 	responsePayload := GoogleOAuthResponseData{
+// 		Id:           finalUserID,
+// 		AccessToken:  accessToken,
+// 		RefreshToken: plainRefreshToken,
+// 		UserType:     oauthAccount.UserType,
+// 	}
+
+// 	if err := app.jsonResponse(w, http.StatusOK, "Google authentication authorized successfully. User session ready.", responsePayload); err != nil {
+// 		app.logger.Errorw("failed marshalling authenticated structural configuration stream packet", "error", err)
+// 	}
+// }
+
+
+
+// // 2. HANDLER IMPLEMENTATION
+
+// // googleMobileCallbackHandler godoc
+// //
+// //	@Summary		Handle Google OAuth Access Token From Mobile App
+// //	@Description	Receives a short-lived access token caught by the native mobile application SDK, runs a direct validation handshake verification check with Google, evaluates local profile states, and returns either session tokens or pending parameters.
+// //	@Tags			Auth
+// //	@Accept			json
+// //	@Produce		json
+// //	@Param			payload	body		GoogleMobileCallbackPayload	true	"The raw Google access token captured by the mobile client app"
+// //	@Success		200		{object}	EnvelopeSuccessResponse{data=GoogleOAuthResponseData}		"Login successful. User session tokens ready."
+// //	@Success		201		{object}	EnvelopeSuccessResponse{data=OAuthSignupPendingResponse}	"New profile created. Mobile app must redirect to signup completion steps."
+// //	@Failure		400		{object}	EnvelopeErrorResponse										"Payload structure, sanitation validation constraints, or token verification error"
+// //	@Failure		500		{object}	EnvelopeErrorResponse										"Internal database transaction fault"
+// //	@Router			/v1/auth/google/callback [post]
+// func (app *application) googleMobileCallbackHandler(w http.ResponseWriter, r *http.Request) {
+// 	ctx := r.Context()
+
+// 	// 1. READ ACCESS TOKEN PAYLOAD FROM MOBILE APP POST BODY
+// 	var payload GoogleMobileCallbackPayload
+// 	if err := readJSON(w, r, &payload); err != nil {
+// 		app.badRequestResponse(w, r, fmt.Errorf("failed parsing mobile token request payload: %w", err))
+// 		return
+// 	}
+
+// 	if err := Validate.Struct(payload); err != nil {
+// 		app.badRequestResponse(w, r, fmt.Errorf("payload validation constraints violated: %w", err))
+// 		return
+// 	}
+
+// 	// SANITATION: Strip out optional "Bearer " prefixing structures if passed by the client framework
+// 	accessTokenFromClient := strings.TrimSpace(payload.AccessToken)
+// 	if strings.HasPrefix(strings.ToLower(accessTokenFromClient), "bearer ") {
+// 		accessTokenFromClient = strings.TrimSpace(accessTokenFromClient[7:])
+// 	}
+
+// 	if accessTokenFromClient == "" {
+// 		app.badRequestResponse(w, r, errors.New("invalid or empty access token payload parameter"))
+// 		return
+// 	}
+
+// 	app.logger.Infow("received mobile oauth token, initiating verification check handshake", "token_truncated", accessTokenFromClient[:8]+"...")
+
+// 	// 2. FETCH USER IDENTITY METADATA VIA UNIQUE ACCESS BADGE (DIRECT VERIFICATION)
+// 	userInfoURL := fmt.Sprintf("https://www.googleapis.com/oauth2/v3/userinfo?access_token=%s", url.QueryEscape(accessTokenFromClient))
+// 	userResp, err := http.Get(userInfoURL)
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed executing profile validation request to google resource service: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+// 	defer userResp.Body.Close()
+
+// 	if userResp.StatusCode != http.StatusOK {
+// 		app.badRequestResponse(w, r, fmt.Errorf("google token verification endpoint rejected token, resource status code: %d", userResp.StatusCode))
+// 		return
+// 	}
+
+// 	var googleUser GoogleUserInfo
+// 	if err := json.NewDecoder(userResp.Body).Decode(&googleUser); err != nil {
+// 		wrappedErr := fmt.Errorf("failed decoding user info structure response context stream: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 4. EXECUTE LOCAL ACCOUNT EVALUATION SYSTEM MATRIX (UNCHANGED FLOW)
+// 	oauthAccount, err := app.store.OAuth.GetOAuthAccountByProviderDetails(ctx, "google", googleUser.Sub)
+// 	if err != nil && !errors.Is(err, store.ErrNotFound) {
+// 		wrappedErr := fmt.Errorf("database pipeline lookup failure checking existing social tracking keys: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	var finalUserID int64
+
+// 	// CONDITION A: BRAND NEW VISITOR (Registration Track)
+// 	if errors.Is(err, store.ErrNotFound) {
+// 		newUser := &store.User{
+// 			Status: "pending", // Baseline initialization tracking value
+// 		}
+
+// 		newOAuthMapping := &store.UserOAuthAccount{
+// 			Provider:           "google",
+// 			ProviderUserId:     googleUser.Sub,
+// 			LinkedDuringSignup: true,
+// 		}
+
+// 		err = app.store.OAuth.RegisterNewOAuthUser(ctx, newUser, newOAuthMapping)
+// 		if err != nil {
+// 			wrappedErr := fmt.Errorf("transaction pipeline failed executing profile initialization routines: %w", err)
+// 			app.internalServerError(w, r, wrappedErr)
+// 			return
+// 		}
+
+// 		finalUserID = newUser.Id
+// 		app.logger.Infow("new mobile profile initialized via google track, structural completion required", "user_id", finalUserID)
+
+// 		responseData := OAuthSignupPendingResponse{
+// 			UserId: finalUserID,
+// 			Status: newUser.Status,
+// 		}
+
+// 		// Returns 201 Created to instruct the mobile client to navigate to the phone collection layout screen
+// 		if err := app.jsonResponse(w, http.StatusCreated, "New user tracking profile initialized successfully", responseData); err != nil {
+// 			app.internalServerError(w, r, err)
+// 		}
+// 		return
+// 	}
+
+// 	// Extract target user mappings if found
+// 	finalUserID = oauthAccount.UserId
+
+// 	// CONDITION B: USER EXISTS BUT BASE PROFILE REGISTRATION IS STILL INCOMPLETE
+// 	if oauthAccount.UserStatus == "pending" {
+// 		app.logger.Infow("returning mobile pending registration tracker state", "user_id", finalUserID)
+
+// 		responseData := OAuthSignupPendingResponse{
+// 			UserId: finalUserID,
+// 			Status: oauthAccount.UserStatus,
+// 		}
+
+// 		if err := app.jsonResponse(w, http.StatusOK, "Existing user registration profile is still pending completion", responseData); err != nil {
+// 			app.internalServerError(w, r, err)
+// 		}
+// 		return
+// 	}
+
+// 	// CONDITION C: PROFILE VALID AND FULLY COMPLETE (Login Track)
+// 	app.logger.Infow("user identity successfully verified via mobile google flow", "user_id", finalUserID)
+
+// 	// 5. ISSUE APPLICATION SECURITY LIFELINE LIFECYCLES (JWT + REFRESH TOKEN PAIR)
+// 	userIDStr := fmt.Sprintf("%d", finalUserID)
+// 	accessToken, err := app.authenticator.GenerateToken(userIDStr, oauthAccount.UserType)
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed generating access validation token mapping frames: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	plainRefreshToken, err := generateRandomTokenString()
+// 	if err != nil {
+// 		wrappedErr := fmt.Errorf("failed generating cryptographic security refresh entropy blocks: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	refreshHashStr := HashToken(plainRefreshToken)
+// 	refreshTokenExpiry := time.Now().Add(app.config.auth.refreshToken.exp)
+
+// 	refreshTokenModel := &store.RefreshToken{
+// 		UserId:    finalUserID,
+// 		TokenHash: refreshHashStr,
+// 		ExpiresAt: refreshTokenExpiry,
+// 	}
+
+// 	if err := app.store.RefreshTokens.CreateRefreshToken(ctx, refreshTokenModel); err != nil {
+// 		wrappedErr := fmt.Errorf("failed serialization persisting refresh token vector blocks: %w", err)
+// 		app.internalServerError(w, r, wrappedErr)
+// 		return
+// 	}
+
+// 	// 6. RETURN RESPONSIVE SESSION METRICS PACKETS TO MOBILE ENGINE
+// 	responsePayload := GoogleOAuthResponseData{
+// 		Id:           finalUserID,
+// 		AccessToken:  accessToken,
+// 		RefreshToken: plainRefreshToken,
+// 		UserType:     oauthAccount.UserType,
+// 	}
+
+// 	if err := app.jsonResponse(w, http.StatusOK, "Google authentication authorized successfully. User session ready.", responsePayload); err != nil {
+// 		app.logger.Errorw("failed marshalling authenticated structural configuration stream packet", "error", err)
+// 	}
+// }
+
+
+
+// 2. CLEAN HANDLER IMPLEMENTATION
+
+// verifyGoogleAuthHandler godoc
 //
-//	@Summary		Initiate Google OAuth Handshake Redirection
-//	@Description	Generates a secure, short-lived cryptographic state parameter to protect against CSRF, constructs the Google authorization URL using nested config properties, and issues a 302 redirect.
+//	@Summary		Verify Google Token from Mobile Client
+//	@Description	Receives a Google access token from the mobile app, validates it with Google, determines account state, and returns session tokens.
 //	@Tags			Auth
+//	@Accept			json
 //	@Produce		json
-//	@Success		302	"Redirects browser to accounts.google.com"
-//	@Failure		500	{object}	EnvelopeErrorResponse	"State generation failure"
-//	@Router			/v1/auth/google/login [get]
-func (app *application) googleLoginHandler(w http.ResponseWriter, r *http.Request) {
-	// 1. GENERATE SECURE STATE USING YOUR EXISTING UTILITY
-	stateToken, err := generateRandomTokenString()
-	if err != nil {
-		wrappedErr := fmt.Errorf("failed generating cryptographically secure state token: %w", err)
-		app.internalServerError(w, r, wrappedErr)
-		return
-	}
-
-	// NEW: SAVE THE STATE IN A SECURE, SHORT-LIVED COOKIE BEFORE REDIRECTING
-	http.SetCookie(w, &http.Cookie{
-		Name:     "oauth_state",
-		Value:    stateToken,
-		Path:     "/",
-		MaxAge:   600,                  // 10 minutes is plenty of time to log in
-		HttpOnly: true,                 // Crucial: Frontend JavaScript cannot steal this cookie
-		Secure:   true,                 // In production, cookie only travels over HTTPS
-		SameSite: http.SameSiteLaxMode, // Protects cookie tracking context
-	})
-
-	// 2. CONSTRUCT THE OUTBOUND URL USING YOUR CFG STRUCTURE
-	googleAuthBaseURL := "https://accounts.google.com/o/oauth2/v2/auth"
-
-	params := url.Values{}
-	params.Set("client_id", app.config.oauth.google.clientID)
-	params.Set("redirect_uri", app.config.oauth.google.redirectURL)
-	params.Set("response_type", "code")
-	params.Set("scope", "openid profile email")
-	params.Set("state", stateToken) // Google will return this exact string back to us
-	params.Set("access_type", "offline")
-	params.Set("prompt", "select_account")
-
-	finalRedirectURL := fmt.Sprintf("%s?%s", googleAuthBaseURL, params.Encode())
-
-	app.logger.Infow("initiating google oauth redirect", "state", stateToken)
-
-	// 3. EXECUTE REDIRECT
-	http.Redirect(w, r, finalRedirectURL, http.StatusTemporaryRedirect)
-}
-
-// googleCallbackHandler godoc
-//
-//	@Summary		Handle Google OAuth Callback Verification
-//	@Description	Receives the short-lived authorization code from Google, exchanges it for identity tokens, evaluates the registration state matrix, and returns a JSON session payload or registration pending metrics.
-//	@Tags			Auth
-//	@Produce		json
-//	@Success		200	{object}	EnvelopeSuccessResponse{data=GoogleOAuthResponseData}		"Login successful. JWT issued."
-//	@Success		201	{object}	EnvelopeSuccessResponse{data=OAuthSignupPendingResponse}	"New profile initialized successfully. Redirect to completion step required."
-//	@Failure		400	{object}	EnvelopeErrorResponse										"Missing authorization parameter parameters or CSRF security state breach"
-//	@Failure		500	{object}	EnvelopeErrorResponse										"Internal server error or identity exchange mutation fault"
-//	@Router			/v1/auth/google/callback [get]
-func (app *application) googleCallbackHandler(w http.ResponseWriter, r *http.Request) {
+//	@Param			payload	body		GoogleAuthPayload	true	"Google Access Token payload"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=LoginResponse}			"Login successful. Local session tokens ready."
+//	@Success		201		{object}	EnvelopeSuccessResponse{data=PendingUserResponse}	"New profile created. Onboarding required."
+//	@Failure		400		{object}	EnvelopeErrorResponse								"Invalid token or request body format error"
+//	@Failure		500		{object}	EnvelopeErrorResponse								"Database transaction failure"
+//	@Router			/v1/auth/google/callback [post]
+func (app *application) verifyGoogleAuthHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	// 1. EXTRACT URL PARAMETERS SENT BY GOOGLE
-	code := r.URL.Query().Get("code")
-	stateReceived := r.URL.Query().Get("state")
-
-	if code == "" {
-		app.badRequestResponse(w, r, errors.New("missing temporary authorization code parameter from google redirect payload"))
+	// 1. INGEST AND VALIDATE THE PAYLOAD
+	var payload GoogleAuthPayload
+	if err := readJSON(w, r, &payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("failed to parse json body: %w", err))
 		return
 	}
 
-	// 2. CRYPTOGRAPHIC STATE VALIDATION (No longer optional!)
-	// Retrieve the original state token we saved in the user's browser cookie
-	stateCookie, err := r.Cookie("oauth_state")
+	if err := Validate.Struct(payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("payload validation failed: %w", err))
+		return
+	}
+
+	// SANITATION: Strip out "Bearer " if the mobile framework automatically attached it
+	token := strings.TrimSpace(payload.AccessToken)
+	if strings.HasPrefix(strings.ToLower(token), "bearer ") {
+		token = strings.TrimSpace(token[7:])
+	}
+
+	if token == "" {
+		app.badRequestResponse(w, r, errors.New("access token cannot be empty"))
+		return
+	}
+
+	app.logger.Infow("received mobile google token, verifying with google", "token_preview", token[:8]+"...")
+
+	// 2. VERIFY THE TOKEN DIRECTLY WITH GOOGLE
+	verifyURL := fmt.Sprintf("https://www.googleapis.com/oauth2/v3/userinfo?access_token=%s", url.QueryEscape(token))
+	resp, err := http.Get(verifyURL)
 	if err != nil {
-		app.badRequestResponse(w, r, errors.New("missing or expired security state cookie"))
-		return
-	}
-
-	// Strict check: Does the state from Google match the cookie?
-	if stateReceived == "" || stateReceived != stateCookie.Value {
-		app.badRequestResponse(w, r, errors.New("unauthorized security state mismatch: possible CSRF fraud detected"))
-		return
-	}
-
-	// 3. STATE CLEANUP
-	// Delete the state cookie instantly since it has served its security purpose
-	http.SetCookie(w, &http.Cookie{
-		Name:     "oauth_state",
-		Path:     "/",
-		MaxAge:   -1, // -1 tells the browser to wipe it from memory immediately
-		HttpOnly: true,
-		Secure:   true,
-	})
-
-	app.logger.Infow("google oauth security check passed, proceeding to token exchange", "code", code)
-
-	// 4. EXCHANGE THE AUTHORIZATION CODE FOR GOOGLE ACCESS TOKENS
-	tokenURL := "https://oauth2.googleapis.com/token"
-	formValues := url.Values{}
-	formValues.Set("client_id", app.config.oauth.google.clientID)
-	formValues.Set("client_secret", app.config.oauth.google.clientSecret)
-	formValues.Set("redirect_uri", app.config.oauth.google.redirectURL)
-	formValues.Set("code", code)
-	formValues.Set("grant_type", "authorization_code")
-
-	resp, err := http.PostForm(tokenURL, formValues)
-	if err != nil {
-		wrappedErr := fmt.Errorf("failed executing direct back-channel token exchange handshake request with google: %w", err)
-		app.internalServerError(w, r, wrappedErr)
+		app.internalServerError(w, r, fmt.Errorf("failed reaching google verification servers: %w", err))
 		return
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		var errMap map[string]interface{}
-		_ = json.NewDecoder(resp.Body).Decode(&errMap)
-		wrappedErr := fmt.Errorf("google token exchange endpoint rejected payload with status code %d: %v", resp.StatusCode, errMap)
-		app.internalServerError(w, r, wrappedErr)
+		app.badRequestResponse(w, r, fmt.Errorf("google rejected this access token with status: %d", resp.StatusCode))
 		return
 	}
 
-	var tokenData GoogleTokenResponse
-	if err := json.NewDecoder(resp.Body).Decode(&tokenData); err != nil {
-		wrappedErr := fmt.Errorf("failed decoding token response payload object stream from google servers: %w", err)
-		app.internalServerError(w, r, wrappedErr)
+	var googleProfile GoogleProfile
+	if err := json.NewDecoder(resp.Body).Decode(&googleProfile); err != nil {
+		app.internalServerError(w, r, fmt.Errorf("failed to decode google user info JSON: %w", err))
 		return
 	}
 
-	// 5. FETCH THE UNIQUE GOOGLE USER PROFILE METADATA USING THE RETRIEVED ACCESS TOKEN
-	userInfoURL := fmt.Sprintf("https://www.googleapis.com/oauth2/v3/userinfo?access_token=%s", url.QueryEscape(tokenData.AccessToken))
-	userResp, err := http.Get(userInfoURL)
-	if err != nil {
-		wrappedErr := fmt.Errorf("failed executing profile request to google resource service: %w", err)
-		app.internalServerError(w, r, wrappedErr)
-		return
-	}
-	defer userResp.Body.Close()
-
-	if userResp.StatusCode != http.StatusOK {
-		wrappedErr := fmt.Errorf("failed retrieving google user info metadata profile, resource status code: %d", userResp.StatusCode)
-		app.internalServerError(w, r, wrappedErr)
-		return
-	}
-
-	var googleUser GoogleUserInfo
-	if err := json.NewDecoder(userResp.Body).Decode(&googleUser); err != nil {
-		wrappedErr := fmt.Errorf("failed decoding user info structure response context stream: %w", err)
-		app.internalServerError(w, r, wrappedErr)
-		return
-	}
-
-	// 6. EXECUTE YOUR SYSTEM EVALUATION MATRIX
-	// Scan your tracking table for this unique Google identifier 'sub'
-	oauthAccount, err := app.store.OAuth.GetOAuthAccountByProviderDetails(ctx, "google", googleUser.Sub)
-
+	// 3. LOOK UP THE ACCOUNT IN OUR DATABASE
+	account, err := app.store.OAuth.GetOAuthAccountByProviderDetails(ctx, "google", googleProfile.GoogleID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		wrappedErr := fmt.Errorf("database pipeline lookup failure checking existing social tracking keys: %w", err)
-		app.internalServerError(w, r, wrappedErr)
+		app.internalServerError(w, r, fmt.Errorf("database lookup error checking social account: %w", err))
 		return
 	}
 
-	var finalUserID int64
+	var userID int64
 
-	// CONDITION A: BRAND NEW VISITOR (Google account doesn't exist in our DB yet)
+	// ── CONDITION A: BRAND NEW USER (Sign-Up Track)
 	if errors.Is(err, store.ErrNotFound) {
-		// 1. Initialize the structs with required business parameters
 		newUser := &store.User{
-			Status: "pending", // System baseline default status
+			Status: "pending", // Baseline status for incomplete registrations
 		}
 
-		newOAuthMapping := &store.UserOAuthAccount{
+		newOAuthLink := &store.UserOAuthAccount{
 			Provider:           "google",
-			ProviderUserId:     googleUser.Sub,
-			LinkedDuringSignup: true, // Permanently lock the link down
+			ProviderUserId:     googleProfile.GoogleID,
+			LinkedDuringSignup: true,
 		}
 
-		// 2. Fire the encapsulated store transaction routine
-		err = app.store.OAuth.RegisterNewOAuthUser(ctx, newUser, newOAuthMapping)
+		err = app.store.OAuth.RegisterNewOAuthUser(ctx, newUser, newOAuthLink)
 		if err != nil {
-			wrappedErr := fmt.Errorf("transaction pipeline failed executing profile initialization routines: %w", err)
-			app.internalServerError(w, r, wrappedErr)
+			app.internalServerError(w, r, fmt.Errorf("failed to register new social user transaction: %w", err))
 			return
 		}
 
-		// Capture the generated id populated by your RETURNING id database query
-		finalUserID = newUser.Id
+		userID = newUser.Id
+		app.logger.Infow("created fresh pending user profile via google", "user_id", userID)
 
-		app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserID)
-		
-		responseData := OAuthSignupPendingResponse{
-			UserId: finalUserID,
+		pendingResponse := PendingUserResponse{
+			UserID: userID,
 			Status: newUser.Status,
 		}
 
-		// 3. Return the JSON payload with an HTTP 201 Created status
-		if err := app.jsonResponse(w, http.StatusCreated, "New user tracking profile initialized successfully", responseData); err != nil {
+		// Return 201 Created to signal the mobile app to show onboarding screens
+		if err := app.jsonResponse(w, http.StatusCreated, "New user registered successfully, onboarding required", pendingResponse); err != nil {
 			app.internalServerError(w, r, err)
 		}
 		return
 	}
 
-	// Extract details if the tracking row already existed
-    finalUserID = oauthAccount.UserId
+	// Extract the actual local database user ID mapping if they already exist
+	userID = account.UserId
 
-    // CONDITION B: GOOGLE RECORD EXISTS, BUT THE CORE PROFILE STATUS IS STILL PENDING
-    if oauthAccount.UserStatus == "pending" {
-        app.logger.Infow("returning pending registration tracker caught", "user_id", finalUserID)
+	// ── CONDITION B: USER EXISTS BUT ONBOARDING IS INCOMPLETE
+	if account.UserStatus == "pending" {
+		app.logger.Infow("returning pending registration state for existing user", "user_id", userID)
 
-        // Structure the response payload using your named struct instead of redirecting
-        responseData := OAuthSignupPendingResponse{
-            UserId: finalUserID,
-            Status: oauthAccount.UserStatus, // will be "pending"
-        }
+		pendingResponse := PendingUserResponse{
+			UserID: userID,
+			Status: account.UserStatus,
+		}
 
-        // Return the JSON payload with an HTTP 200 OK status
-        if err := app.jsonResponse(w, http.StatusOK, "Existing user registration profile is still pending completion", responseData); err != nil {
-            app.internalServerError(w, r, err)
-        }
-        return
-    }
+		if err := app.jsonResponse(w, http.StatusOK, "User account is still pending profile completion", pendingResponse); err != nil {
+			app.internalServerError(w, r, err)
+		}
+		return
+	}
 
-	// CONDITION C: GOOGLE RECORD EXISTS AND IS FULLY COMPLETE
-	app.logger.Infow("user identity successfully resolved and authorized via google track", "user_id", finalUserID)
+	// ── CONDITION C: THE ACTIVE, RETURNING LOGIN USER
+	app.logger.Infow("user successfully authenticated via google", "user_id", userID)
 
-	// 7.SECURE SECURITY LIFELINE GENERATION (JWT + COMPLIANT REFRESH PAIR)
-
-	userIDStr := fmt.Sprintf("%d", finalUserID)
-	accessToken, err := app.authenticator.GenerateToken(userIDStr, oauthAccount.UserType)
+	// 4. GENERATE OUR REGEN APP SESSION TOKENS (JWT + REFRESH)
+	userIDStr := fmt.Sprintf("%d", userID)
+	accessToken, err := app.authenticator.GenerateToken(userIDStr, account.UserType)
 	if err != nil {
-		wrappedErr := fmt.Errorf("failed generating access validation token mapping frames: %w", err)
-		app.internalServerError(w, r, wrappedErr)
+		app.internalServerError(w, r, fmt.Errorf("failed to generate app access token: %w", err))
 		return
 	}
 
 	plainRefreshToken, err := generateRandomTokenString()
 	if err != nil {
-		wrappedErr := fmt.Errorf("failed generating cryptographic security refresh entropy blocks: %w", err)
-		app.internalServerError(w, r, wrappedErr)
+		app.internalServerError(w, r, fmt.Errorf("failed to generate app refresh token: %w", err))
 		return
 	}
 
-	refreshHashStr := HashToken(plainRefreshToken)
+	refreshTokenHash := HashToken(plainRefreshToken)
 	refreshTokenExpiry := time.Now().Add(app.config.auth.refreshToken.exp)
 
 	refreshTokenModel := &store.RefreshToken{
-		UserId:    finalUserID,
-		TokenHash: refreshHashStr,
+		UserId:    userID,
+		TokenHash: refreshTokenHash,
 		ExpiresAt: refreshTokenExpiry,
 	}
 
-	if err := app.store.RefreshTokens.CreateRefreshToken(r.Context(), refreshTokenModel); err != nil {
-		wrappedErr := fmt.Errorf("failed serialization persisting refresh token vector blocks: %w", err)
-		app.internalServerError(w, r, wrappedErr)
+	if err := app.store.RefreshTokens.CreateRefreshToken(ctx, refreshTokenModel); err != nil {
+		app.internalServerError(w, r, fmt.Errorf("failed to save refresh token hash: %w", err))
 		return
 	}
 
-	// 4. EMBARK DATA PACKETS OUT INTO LINE TRANSIT STREAM
-	responsePayload := GoogleOAuthResponseData{
-		Id:           finalUserID,
+	// 5. SHIP TOKENS BACK DOWN TO MOBILE CLIENT
+	loginResponse := LoginResponse{
+		UserID:       userID,
 		AccessToken:  accessToken,
 		RefreshToken: plainRefreshToken,
-		UserType:     oauthAccount.UserType, // Evaluates to 'complete'
+		UserType:     account.UserType,
 	}
 
-	if err := app.jsonResponse(w, http.StatusOK, "Google authentication authorized successfully. User session ready.", responsePayload); err != nil {
-		wrappedErr := fmt.Errorf("failed marshalling authenticated structural configuration stream packet: %w", err)
-		app.internalServerError(w, r, wrappedErr)
+	if err := app.jsonResponse(w, http.StatusOK, "Authentication successful. Session active.", loginResponse); err != nil {
+		app.logger.Errorw("failed serialization writing login response payload", "error", err)
 	}
-
 }

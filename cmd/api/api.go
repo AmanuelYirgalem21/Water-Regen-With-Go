@@ -117,8 +117,9 @@ func (app *application) mount() http.Handler {
 			r.Post("/refresh", app.refreshTokenHandler)
 			r.Post("/login", app.loginHandler)
 			r.Post("/reset-password", app.resetPasswordHandler)
-			r.Get("/google/login", app.googleLoginHandler)
-			r.Get("/google/callback", app.googleCallbackHandler)
+			// r.Get("/google/login", app.googleLoginHandler)
+			// r.Get("/google/callback", app.googleCallbackHandler)
+			r.Post("/google/login", app.verifyGoogleAuthHandler)
 		})
 
 		r.Route("/users", func(r chi.Router) {
@@ -130,6 +131,9 @@ func (app *application) mount() http.Handler {
 			r.Post("/change-password/request", app.requestPasswordChangeCodeHandler)
 			r.Post("/change-password/confirm", app.confirmPasswordChangeHandler)
 			r.Delete("/", app.deleteAccountDirectHandler)
+
+			r.Post("/oauth/link", app.linkGoogleOAuthHandler)
+    		r.Post("/oauth/unlink", app.unlinkGoogleOAuthHandler)
 		})
 
 		// 1. ISOLATED ROUTE GROUP FOR TANKS RESOURCE PERIMETER

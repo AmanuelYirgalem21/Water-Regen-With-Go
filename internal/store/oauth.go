@@ -109,3 +109,82 @@ func (s *UserOAuthAccountStore) RegisterNewOAuthUser(ctx context.Context, user *
 		return nil // Everything passed! withTx will now commit safely
 	})
 }
+
+// GetOAuthAccountByLocalUserID locates a social link map using our internal database User ID.
+func (s *UserOAuthAccountStore) GetOAuthAccountByLocalUserID(ctx context.Context, provider string, userID int64) (*AuthenticatedOAuthAccount, error) {
+    query := `
+        SELECT uoa.id, uoa.user_id, uoa.provider, uoa.provider_user_id, uoa.linked_during_signup, uoa.created_at, u.status, u.user_type
+        FROM user_oauth_accounts uoa
+        INNER JOIN users u ON uoa.user_id = u.id
+        WHERE uoa.provider = $1 AND uoa.user_id = $2;
+    `
+
+    ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+    defer cancel()
+
+    var account AuthenticatedOAuthAccount
+    err := s.db.QueryRowContext(ctx, query, provider, userID).Scan(
+        &account.Id,
+        &account.UserId,
+        &account.Provider,
+        &account.ProviderUserId,
+        &account.LinkedDuringSignup,
+        &account.CreatedAt,
+        &account.UserStatus,
+        &account.UserType,
+    )
+    if err != nil {
+        if errors.Is(err, sql.ErrNoRows) {
+            return nil, ErrNotFound
+        }
+        return nil, err
+    }
+
+    return &account, nil
+}
+
+// LinkOAuthToExistingUser inserts a social mapping row for an already active user record.
+func (s *UserOAuthAccountStore) LinkOAuthToExistingUser(ctx context.Context, account *UserOAuthAccount) error {
+    query := `
+        INSERT INTO user_oauth_accounts (user_id, provider, provider_user_id, linked_during_signup, created_at) 
+        VALUES ($1, $2, $3, $4, now())
+        RETURNING id, created_at;
+    `
+
+    ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+    defer cancel()
+
+    return s.db.QueryRowContext(ctx, query,
+        account.UserId,
+        account.Provider,
+        account.ProviderUserId,
+        account.LinkedDuringSignup,
+    ).Scan(&account.Id, &account.CreatedAt)
+}
+
+// DeleteOAuthLink completely severs a third-party social link record from your system.
+func (s *UserOAuthAccountStore) DeleteOAuthLink(ctx context.Context, userID int64, provider string) error {
+    query := `
+        DELETE FROM user_oauth_accounts 
+        WHERE user_id = $1 AND provider = $2;
+    `
+
+    ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+    defer cancel()
+
+    result, err := s.db.ExecContext(ctx, query, userID, provider)
+    if err != nil {
+        return err
+    }
+
+    rowsAffected, err := result.RowsAffected()
+    if err != nil {
+        return err
+    }
+
+    if rowsAffected == 0 {
+        return ErrNotFound
+    }
+
+    return nil
+}
