@@ -162,6 +162,13 @@ func (app *application) mount() http.Handler {
 			r.Post("/{tankId}/summary", app.getHarvestDataHandler)
 		})
 
+		r.Route("/conditions", func (r chi.Router){
+			r.Use(app.AuthTokenMiddleware)
+			r.Use(app.RequireRole("normal_user"))
+		
+
+		})
+
 	})
 	return r
 }
