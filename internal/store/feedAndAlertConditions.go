@@ -58,7 +58,7 @@ func (s *FeedAndAlertConditionsStore) CreateFeedOrAlertCondition(ctx context.Con
 
 
 // Delete purges a conditional monitoring configuration row from the ledger if it belongs to the verified tank owner.
-func (s *FeedAndAlertConditionsStore) DeleteFeedOrAlertCondition(ctx context.Context, conditionId int64, tankId int64) error {
+func (s *FeedAndAlertConditionsStore) Delete(ctx context.Context, conditionId int64, tankId int64) error {
 	query := `
 		DELETE FROM feed_and_alert_conditions
 		WHERE id = $1 AND tank_id = $2;

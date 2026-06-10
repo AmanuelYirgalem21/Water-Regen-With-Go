@@ -38,14 +38,14 @@ type CreateConditionResponseData struct {
 	Recommendations    *string `json:"recommendations,omitempty"` // Hidden if null via pointer mapping mechanics
 }
 
-type DeleteConditionRequestParams struct {
-	ConditionId int64 `validate:"required,gt=0"`
+type DeleteUnifiedConditionParams struct {
+	ConditionType string `validate:"required,oneof=feed alert recurring feed-increase"`
+	ConditionId   int64  `validate:"required,gt=0"`
 }
 
-type DeleteConditionRequestPayload struct {
+type DeleteUnifiedConditionPayload struct {
 	TankId int64 `json:"tankId" validate:"required,gt=0"`
 }
-
 
 type CreateRecurringConditionRequestPayload struct {
 	TankId              int64     `json:"tankId" validate:"required,gt=0"`
@@ -65,6 +65,22 @@ type CreateRecurringConditionResponseData struct {
 	EndDate             time.Time `json:"endDate"`
 	NotificationMessage string    `json:"notificationMessage"`
 	CreatedAt           time.Time `json:"createdAt"`
+}
+
+type CreateFeedIncreaseConditionRequestPayload struct {
+	TankId                int64  `json:"tankId" validate:"required,gt=0"`
+	ConditionName         string `json:"conditionName" validate:"required,min=3,max=100"`
+	StartHour             int    `json:"startHour" validate:"min=0,max=23"` // Strict 24h clock enforcement
+	RecommendationsPerDay int    `json:"recommendationsPerDay" validate:"required,gt=0"`
+}
+
+type CreateFeedIncreaseConditionResponseData struct {
+	Id                    int64     `json:"id"`
+	TankId                int64     `json:"tankId"`
+	ConditionName         string    `json:"conditionName"`
+	StartHour             int       `json:"startHour"`
+	RecommendationsPerDay int       `json:"recommendationsPerDay"`
+	CreatedAt             time.Time `json:"createdAt"`
 }
 
 
@@ -186,54 +202,58 @@ func (app *application) createFeedOrAlertHandler(w http.ResponseWriter, r *http.
 
 // deleteConditionHandler godoc
 //
-//	@Summary		Delete a Tank Parameter Condition Profile
-//	@Description	Permanently deletes a registered threshold or alert execution monitoring criteria row. Verifies caller's active workspace tenancy permissions against the target tank before execution.
+//	@Summary		Delete any Tank Parameter Condition Profile
+//	@Description	Permanently purges a target condition matching the type scope ('feed', 'alert', 'recurring', 'feed-increase'). Verifies user workspace tenancy access before removing records.
 //	@Tags			Conditions
 //	@Accept			json
 //	@Produce		json
-//	@Param			conditionId	path		int64							true	"The internal numeric primary identity key of the target condition row"
-//	@Param			payload		body		DeleteConditionRequestPayload	true	"The validating reference parameter of the associated tracking tank workspace"
-//	@Success		200			{object}	EnvelopeSuccessResponse			"Condition unlinked successfully"
+//	@Param			type		path		string							true	"The exact condition classification category" Enums(feed, alert, recurring, feed-increase)
+//	@Param			conditionId	path		int64							true	"The internal identity key of the specific target row"
+//	@Param			payload		body		DeleteUnifiedConditionPayload	true	"The associated verification tank identification workspace"
+//	@Success		200			{object}	EnvelopeSuccessResponse			"Condition deleted successfully"
 //	@Failure		400			{object}	EnvelopeErrorResponse			"Inbound parameters context or schema payload malformed"
-//	@Failure		403			{object}	EnvelopeErrorResponse			"User lacks required workspace tenancy clearance or tank ownership records matching token"
+//	@Failure		403			{object}	EnvelopeErrorResponse			"User lacks required workspace tenancy clearance matching token"
 //	@Failure		404			{object}	EnvelopeErrorResponse			"Target condition resource not found or mismatch context bounds"
-//	@Failure		500			{object}	EnvelopeErrorResponse			"Unexpected internal database driver exceptions or ledger mutations faults"
+//	@Failure		500			{object}	EnvelopeErrorResponse			"Unexpected internal storage engine exception faults"
 //	@Security		BearerAuth
-//	@Router			/v1/conditions/{conditionId} [delete]
+//	@Router			/v1/conditions/{type}/{conditionId} [delete]
 func (app *application) deleteConditionHandler(w http.ResponseWriter, r *http.Request) {
-	var params DeleteConditionRequestParams
+	var params DeleteUnifiedConditionParams
+
+	// Extract route contextual values
+	rawConditionType := chi.URLParam(r, "type")
+	params.ConditionType = strings.ToLower(strings.TrimSpace(rawConditionType))
 
 	rawConditionId := chi.URLParam(r, "conditionId")
-	// Convert URL parameter string into an explicit integer
 	if _, err := fmt.Sscanf(rawConditionId, "%d", &params.ConditionId); err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("invalid path parameters signature parsing format: %w", err))
+		app.badRequestResponse(w, r, fmt.Errorf("invalid route path numeric id conversion: %w", err))
 		return
 	}
 
+	// Structural route validation execution
 	if err := Validate.Struct(params); err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("invalid condition path parameters scope context: %w", err))
+		app.badRequestResponse(w, r, fmt.Errorf("route parameters scope validation failure: %w", err))
 		return
 	}
 
-	var payload DeleteConditionRequestPayload
+	var payload DeleteUnifiedConditionPayload
 	if err := readJSON(w, r, &payload); err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("failed parsing/reading inbound condition deletion request payload stream: %w", err))
+		app.badRequestResponse(w, r, fmt.Errorf("failed reading inbound condition deletion payload schema: %w", err))
 		return
 	}
 
 	if err := Validate.Struct(payload); err != nil {
-		app.badRequestResponse(w, r, fmt.Errorf("inbound condition delete criteria payload failed validation boundaries: %w", err))
+		app.badRequestResponse(w, r, fmt.Errorf("inbound request criteria payload validation mismatch: %w", err))
 		return
 	}
 
 	user := app.getUserFromContext(r)
 
 	// 1. TENANCY RIGHTS & SPACE CLEARANCE MATRIX VERIFICATION
-	// Verifies that the targeted tank context actively exists and falls under the caller's identity bounds
 	_, err := app.store.Tanks.GetByTankAndUserId(r.Context(), payload.TankId, user.Id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			wrappedErr := fmt.Errorf("target delete workspace context verify failure: tank %d not associated with user %d: %w", payload.TankId, user.Id, err)
+			wrappedErr := fmt.Errorf("target delete tenancy authorization failed: tank %d not bound to user %d: %w", payload.TankId, user.Id, err)
 			app.unauthorizedErrorResponse(w, r, wrappedErr, "You do not possess valid operational clearance management rights over this specific tank resource")
 			return
 		}
@@ -241,20 +261,39 @@ func (app *application) deleteConditionHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	// 2. EXECUTE SECURE DATA REMOVAL
-	if err := app.store.FeedAndAlertConditions.DeleteFeedOrAlertCondition(r.Context(), params.ConditionId, payload.TankId); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			app.notFoundResponse(w, r, fmt.Errorf("targeted condition matrix row record not found inside storage ledger scope context for condition %d under tank %d", params.ConditionId, payload.TankId))
+	// 2. DYNAMIC DISPATCH STORAGE EXECUTION MATRIX
+	var deleteErr error
+
+	switch params.ConditionType {
+	case "feed", "alert":
+		// Both simple feed and alert rules sit in the feed_and_alert_conditions table
+		deleteErr = app.store.FeedAndAlertConditions.Delete(r.Context(), params.ConditionId, payload.TankId)
+
+	case "recurring":
+		deleteErr = app.store.RecurringConditions.Delete(r.Context(), params.ConditionId, payload.TankId)
+
+	case "feed-increase":
+		deleteErr = app.store.FeedIncreaseConditions.Delete(r.Context(), params.ConditionId, payload.TankId)
+	}
+
+	// 3. EVALUATE OPERATION RESULTS EXECUTION METRICS
+	if deleteErr != nil {
+		if errors.Is(deleteErr, store.ErrNotFound) {
+			app.notFoundResponse(w, r, fmt.Errorf("targeted '%s' condition record %d not found under tank %d profile context", params.ConditionType, params.ConditionId, payload.TankId))
 			return
 		}
-		app.internalServerError(w, r, fmt.Errorf("database repository context failure purging target metrics processing row: %w", err))
+		app.internalServerError(w, r, fmt.Errorf("database repository context failure executing deletion routine: %w", deleteErr))
 		return
 	}
 
-	app.logger.Infow("successfully purged programmatic tank threshold evaluation condition profile", "condition_id", params.ConditionId, "tank_id", payload.TankId)
+	app.logger.Infow("successfully purged programmatic aquaculture threshold evaluation condition configuration entry", 
+		"condition_id", params.ConditionId, 
+		"type", params.ConditionType, 
+		"tank_id", payload.TankId,
+	)
 
 	if err := app.jsonResponse(w, http.StatusOK, "Condition deleted successfully", nil); err != nil {
-		app.internalServerError(w, r, fmt.Errorf("failed marshalling successful condition deletion metadata execution data streams: %w", err))
+		app.internalServerError(w, r, fmt.Errorf("failed marshalling successful execution data serialization maps: %w", err))
 	}
 }
 
@@ -321,7 +360,7 @@ func (app *application) createRecurringConditionHandler(w http.ResponseWriter, r
 	}
 
 	// 4. PERSIST DATA STRUCTURE TO REPOSITORY
-	if err := app.store.RecurringConditions.Create(r.Context(), recurringModel); err != nil {
+	if err := app.store.RecurringConditions.CreateRecurringCondition(r.Context(), recurringModel); err != nil {
 		wrappedErr := fmt.Errorf("database repository context failure persisting new recurring schedule tracking row block: %w", err)
 		app.internalServerError(w, r, wrappedErr)
 		return
@@ -343,6 +382,82 @@ func (app *application) createRecurringConditionHandler(w http.ResponseWriter, r
 
 	if err := app.jsonResponse(w, http.StatusCreated, "Condition created successfully", responsePayload); err != nil {
 		wrappedErr := fmt.Errorf("failed marshalling successful recurring condition payload data stream serialization: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
+}
+
+// createFeedIncreaseConditionHandler godoc
+//
+//	@Summary		Register a Daily Feed Frequency Increase Condition Profile
+//	@Description	Saves a daily frequency distribution model template rule to a specified tank space. Validates that startHour maps accurately to standard 24h cycle hours (0 to 23).
+//	@Tags			Conditions
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		CreateFeedIncreaseConditionRequestPayload								true	"Feed adjustment operational parameters setup payload metadata"
+//	@Success		201		{object}	EnvelopeSuccessResponse{data=CreateFeedIncreaseConditionResponseData}	"Condition created successfully"
+//	@Failure		400		{object}	EnvelopeErrorResponse													"Inbound payload configuration parameters malformed or out of 24h cycle bounds"
+//	@Failure		403		{object}	EnvelopeErrorResponse													"User lacks valid operational clearance or tenancy rights over target tank"
+//	@Failure		500		{object}	EnvelopeErrorResponse													"Unexpected internal database ledger driver exceptions faults"
+//	@Security		BearerAuth
+//	@Router			/v1/conditions/feed-increase [post]
+func (app *application) createFeedIncreaseConditionHandler(w http.ResponseWriter, r *http.Request) {
+	var payload CreateFeedIncreaseConditionRequestPayload
+	if err := readJSON(w, r, &payload); err != nil {
+		wrappedErr := fmt.Errorf("failed parsing/reading inbound feed increase condition request JSON payload: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		wrappedErr := fmt.Errorf("inbound feed increase payload structural schema validation failed: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	user := app.getUserFromContext(r)
+
+	// 1. TENANCY RIGHTS & SPACE CLEARANCE MATRIX VERIFICATION
+	tank, err := app.store.Tanks.GetByTankAndUserId(r.Context(), payload.TankId, user.Id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			wrappedErr := fmt.Errorf("target feed increase workspace context verify failure: tank %d not associated with user %d: %w", payload.TankId, user.Id, err)
+			app.unauthorizedErrorResponse(w, r, wrappedErr, "You do not possess valid operational clearance management rights over this specific tank resource")
+			return
+		}
+		wrappedErr := fmt.Errorf("database transaction pipeline lookup validation failure inspecting tank ownership metrics: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 2. MAP INBOUND TRANSPORT ENTITIES TO LEDGER STRUCTURAL ENTITIES
+	feedIncreaseModel := &store.FeedIncreaseCondition{
+		TankId:                tank.Id,
+		ConditionName:         strings.TrimSpace(payload.ConditionName),
+		StartHour:             payload.StartHour,
+		RecommendationsPerDay: payload.RecommendationsPerDay,
+	}
+
+	// 3. PERSIST CRITERIA DATA STRUCTURE DIRECTLY
+	if err := app.store.FeedIncreaseConditions.CreateFeedIncreaseCondition(r.Context(), feedIncreaseModel); err != nil {
+		wrappedErr := fmt.Errorf("database repository context failure persisting new feed increase tracking record row: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	app.logger.Infow("successfully generated new programmatic tank feeding optimization schedule rule context", "feed_increase_condition_id", feedIncreaseModel.Id, "tank_id", feedIncreaseModel.TankId, "start_hour", feedIncreaseModel.StartHour)
+
+	// 4. STRUCTURE THE CLEAN JSON RESPONSE
+	responsePayload := CreateFeedIncreaseConditionResponseData{
+		Id:                    feedIncreaseModel.Id,
+		TankId:                feedIncreaseModel.TankId,
+		ConditionName:         feedIncreaseModel.ConditionName,
+		StartHour:             feedIncreaseModel.StartHour,
+		RecommendationsPerDay: feedIncreaseModel.RecommendationsPerDay,
+		CreatedAt:             feedIncreaseModel.CreatedAt,
+	}
+
+	if err := app.jsonResponse(w, http.StatusCreated, "Condition created successfully", responsePayload); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling successful feed increase configuration response data stream: %w", err)
 		app.internalServerError(w, r, wrappedErr)
 	}
 }

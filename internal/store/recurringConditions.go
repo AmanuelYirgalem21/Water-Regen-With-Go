@@ -23,7 +23,7 @@ type RecurringConditionStore struct {
 }
 
 // Create records a fresh automated temporal notification rule script row into storage systems.
-func (s *RecurringConditionStore) Create(ctx context.Context, cond *RecurringCondition) error {
+func (s *RecurringConditionStore) CreateRecurringCondition(ctx context.Context, cond *RecurringCondition) error {
 	query := `
 		INSERT INTO recurring_conditions (
 			tank_id, condition_name, recurrence_value, recurrence_unit, 
@@ -48,5 +48,25 @@ func (s *RecurringConditionStore) Create(ctx context.Context, cond *RecurringCon
 		return err
 	}
 
+	return nil
+}
+
+// Delete purges a recurring schedule row from the ledger if it belongs to the verified tank owner.
+func (s *RecurringConditionStore) Delete(ctx context.Context, conditionId int64, tankId int64) error {
+	query := `DELETE FROM recurring_conditions WHERE id = $1 AND tank_id = $2;`
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	result, err := s.db.ExecContext(ctx, query, conditionId, tankId)
+	if err != nil {
+		return err
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rowsAffected == 0 {
+		return ErrNotFound
+	}
 	return nil
 }

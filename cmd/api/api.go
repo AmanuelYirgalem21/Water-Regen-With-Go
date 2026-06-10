@@ -166,8 +166,9 @@ func (app *application) mount() http.Handler {
 			r.Use(app.AuthTokenMiddleware)
 			r.Use(app.RequireRole("normal_user"))
 			r.Post("/{feedoralert}", app.createFeedOrAlertHandler)
-			r.Delete("/{conditionId}", app.deleteConditionHandler)
+			r.Delete("/{type}/{conditionId}", app.deleteConditionHandler)
 			r.Post("/recurring", app.createRecurringConditionHandler)
+			r.Post("/feed-increase", app.createFeedIncreaseConditionHandler)
 		
 
 		})

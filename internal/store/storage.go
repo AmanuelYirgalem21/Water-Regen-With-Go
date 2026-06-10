@@ -66,10 +66,15 @@ type Storage struct {
 	}
 	FeedAndAlertConditions interface {
 		CreateFeedOrAlertCondition(context.Context, *FeedAndAlertCondition) error
-		DeleteFeedOrAlertCondition(context.Context, int64, int64) error
+		Delete(context.Context, int64, int64) error
 	}
 	RecurringConditions interface {
-		Create(ctx context.Context, cond *RecurringCondition) error
+		CreateRecurringCondition(ctx context.Context, cond *RecurringCondition) error
+		Delete(ctx context.Context, conditionId int64, tankId int64) error
+	}
+	FeedIncreaseConditions interface {
+		CreateFeedIncreaseCondition(ctx context.Context, cond *FeedIncreaseCondition) error
+		Delete(ctx context.Context, conditionId int64, tankId int64) error
 	}
 }
 
@@ -85,6 +90,7 @@ func NewStorage(db *sql.DB) Storage {
 		EstimatedHarvests: &HarvestStore{db},
 		FeedAndAlertConditions: &FeedAndAlertConditionsStore{db},
 		RecurringConditions:    &RecurringConditionStore{db}, // Added
+		FeedIncreaseConditions: &FeedIncreaseConditionsStore{db}, // Added
 	}
 }
 
