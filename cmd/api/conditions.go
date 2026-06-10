@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/waterregen/backend/internal/store"
@@ -43,6 +44,27 @@ type DeleteConditionRequestParams struct {
 
 type DeleteConditionRequestPayload struct {
 	TankId int64 `json:"tankId" validate:"required,gt=0"`
+}
+
+
+type CreateRecurringConditionRequestPayload struct {
+	TankId              int64     `json:"tankId" validate:"required,gt=0"`
+	ConditionName       string    `json:"conditionName" validate:"required,min=3,max=100"`
+	RecurrenceValue     int       `json:"recurrenceValue" validate:"required,gt=0"`
+	RecurrenceUnit      string    `json:"recurrenceUnit" validate:"required,oneof=days weeks months years"`
+	EndDate             time.Time `json:"endDate" validate:"required"`
+	NotificationMessage string    `json:"notificationMessage" validate:"required,min=3"`
+}
+
+type CreateRecurringConditionResponseData struct {
+	Id                  int64     `json:"id"`
+	TankId              int64     `json:"tankId"`
+	ConditionName       string    `json:"conditionName"`
+	RecurrenceValue     int       `json:"recurrenceValue"`
+	RecurrenceUnit      string    `json:"recurrenceUnit"`
+	EndDate             time.Time `json:"endDate"`
+	NotificationMessage string    `json:"notificationMessage"`
+	CreatedAt           time.Time `json:"createdAt"`
 }
 
 
@@ -233,5 +255,94 @@ func (app *application) deleteConditionHandler(w http.ResponseWriter, r *http.Re
 
 	if err := app.jsonResponse(w, http.StatusOK, "Condition deleted successfully", nil); err != nil {
 		app.internalServerError(w, r, fmt.Errorf("failed marshalling successful condition deletion metadata execution data streams: %w", err))
+	}
+}
+
+
+
+// createRecurringConditionHandler godoc
+//
+//	@Summary		Register an Automated Recurring Notification Condition Task
+//	@Description	Saves a calendar-based interval notification condition to a target aquaculture tank. Validates that the end date boundary resides strictly within future parameters.
+//	@Tags			Conditions
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		CreateRecurringConditionRequestPayload								true	"Recurring schedule constraint metadata configuration"
+//	@Success		201		{object}	EnvelopeSuccessResponse{data=CreateRecurringConditionResponseData}	"Condition created successfully"
+//	@Failure		400		{object}	EnvelopeErrorResponse												"Inbound payload configuration malformed or calendar end bounds invalid"
+//	@Failure		403		{object}	EnvelopeErrorResponse												"User lacks required workspace tenancy permissions over target tank resource"
+//	@Failure		500		{object}	EnvelopeErrorResponse												"Unexpected internal database driver exceptions faults"
+//	@Security		BearerAuth
+//	@Router			/v1/conditions/recurring [post]
+func (app *application) createRecurringConditionHandler(w http.ResponseWriter, r *http.Request) {
+	var payload CreateRecurringConditionRequestPayload
+	if err := readJSON(w, r, &payload); err != nil {
+		wrappedErr := fmt.Errorf("failed parsing/reading inbound recurring condition creation request JSON payload: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		wrappedErr := fmt.Errorf("inbound recurring condition payload failed validation criteria: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	// 1. BUSINESS RULE BOUNDS GUARD: Enforce future timeline constraint boundaries
+	if !payload.EndDate.After(time.Now()) {
+		wrappedErr := errors.New("the scheduling expiration end date configuration must reside strictly in the future relative to present execution time lines")
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	user := app.getUserFromContext(r)
+
+	// 2. TENANCY RIGHTS & SPACE CLEARANCE MATRIX VERIFICATION
+	tank, err := app.store.Tanks.GetByTankAndUserId(r.Context(), payload.TankId, user.Id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			wrappedErr := fmt.Errorf("target recurring schedule workspace context verify failure: tank %d not associated with user %d: %w", payload.TankId, user.Id, err)
+			app.unauthorizedErrorResponse(w, r, wrappedErr, "You do not possess valid operational clearance management rights over this specific tank resource")
+			return
+		}
+		wrappedErr := fmt.Errorf("database transaction pipeline lookup validation failure inspecting tank ownership metrics: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 3. MAP INBOUND TRANSPORT ENTITIES TO LEDGER STRUCTURAL ENTITIES
+	recurringModel := &store.RecurringCondition{
+		TankId:              tank.Id,
+		ConditionName:       strings.TrimSpace(payload.ConditionName),
+		RecurrenceValue:     payload.RecurrenceValue,
+		RecurrenceUnit:      strings.ToLower(strings.TrimSpace(payload.RecurrenceUnit)),
+		EndDate:             payload.EndDate,
+		NotificationMessage: strings.TrimSpace(payload.NotificationMessage),
+	}
+
+	// 4. PERSIST DATA STRUCTURE TO REPOSITORY
+	if err := app.store.RecurringConditions.Create(r.Context(), recurringModel); err != nil {
+		wrappedErr := fmt.Errorf("database repository context failure persisting new recurring schedule tracking row block: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	app.logger.Infow("successfully generated new automated recurring condition notification schedule schema block", "recurring_condition_id", recurringModel.Id, "tank_id", recurringModel.TankId, "interval", recurringModel.RecurrenceUnit)
+
+	// 5. STRUCTURE THE CLEAN JSON RESPONSE
+	responsePayload := CreateRecurringConditionResponseData{
+		Id:                  recurringModel.Id,
+		TankId:              recurringModel.TankId,
+		ConditionName:       recurringModel.ConditionName,
+		RecurrenceValue:     recurringModel.RecurrenceValue,
+		RecurrenceUnit:      recurringModel.RecurrenceUnit,
+		EndDate:             recurringModel.EndDate,
+		NotificationMessage: recurringModel.NotificationMessage,
+		CreatedAt:           recurringModel.CreatedAt,
+	}
+
+	if err := app.jsonResponse(w, http.StatusCreated, "Condition created successfully", responsePayload); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling successful recurring condition payload data stream serialization: %w", err)
+		app.internalServerError(w, r, wrappedErr)
 	}
 }

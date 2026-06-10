@@ -68,6 +68,9 @@ type Storage struct {
 		CreateFeedOrAlertCondition(context.Context, *FeedAndAlertCondition) error
 		DeleteFeedOrAlertCondition(context.Context, int64, int64) error
 	}
+	RecurringConditions interface {
+		Create(ctx context.Context, cond *RecurringCondition) error
+	}
 }
 
 func NewStorage(db *sql.DB) Storage {
@@ -81,6 +84,7 @@ func NewStorage(db *sql.DB) Storage {
 		Husbandry:         &HusbandryStore{db},
 		EstimatedHarvests: &HarvestStore{db},
 		FeedAndAlertConditions: &FeedAndAlertConditionsStore{db},
+		RecurringConditions:    &RecurringConditionStore{db}, // Added
 	}
 }
 
