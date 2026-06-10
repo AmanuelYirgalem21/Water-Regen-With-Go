@@ -27,7 +27,7 @@ type FeedAndAlertCondition struct {
 
 
 // Create records the threshold tracking evaluation metrics rows within structural storage systems.
-func (s *FeedAndAlertConditionsStore) Create(ctx context.Context, cond *FeedAndAlertCondition) error {
+func (s *FeedAndAlertConditionsStore) CreateFeedOrAlertCondition(ctx context.Context, cond *FeedAndAlertCondition) error {
 	query := `
 		INSERT INTO feed_and_alert_conditions (
 			tank_id, condition_name, condition_type, sensor_type, 
@@ -51,6 +51,34 @@ func (s *FeedAndAlertConditionsStore) Create(ctx context.Context, cond *FeedAndA
 	).Scan(&cond.Id, &cond.CreatedAt, &cond.UpdatedAt)
 	if err != nil {
 		return err
+	}
+
+	return nil
+}
+
+
+// Delete purges a conditional monitoring configuration row from the ledger if it belongs to the verified tank owner.
+func (s *FeedAndAlertConditionsStore) DeleteFeedOrAlertCondition(ctx context.Context, conditionId int64, tankId int64) error {
+	query := `
+		DELETE FROM feed_and_alert_conditions
+		WHERE id = $1 AND tank_id = $2;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	result, err := s.db.ExecContext(ctx, query, conditionId, tankId)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrNotFound
 	}
 
 	return nil

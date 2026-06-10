@@ -65,7 +65,8 @@ type Storage struct {
 		GetTankAquacultureOverView(context.Context, int64, int64, time.Time, time.Time, bool, bool) (*TankAnalyticsReport, error)
 	}
 	FeedAndAlertConditions interface {
-		Create(context.Context, *FeedAndAlertCondition) error
+		CreateFeedOrAlertCondition(context.Context, *FeedAndAlertCondition) error
+		DeleteFeedOrAlertCondition(context.Context, int64, int64) error
 	}
 }
 

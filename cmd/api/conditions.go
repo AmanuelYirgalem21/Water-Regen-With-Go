@@ -37,7 +37,14 @@ type CreateConditionResponseData struct {
 	Recommendations    *string `json:"recommendations,omitempty"` // Hidden if null via pointer mapping mechanics
 }
 
-// 2. HANDLER IMPLEMENTATION
+type DeleteConditionRequestParams struct {
+	ConditionId int64 `validate:"required,gt=0"`
+}
+
+type DeleteConditionRequestPayload struct {
+	TankId int64 `json:"tankId" validate:"required,gt=0"`
+}
+
 
 // createConditionHandler godoc
 //
@@ -122,7 +129,7 @@ func (app *application) createFeedOrAlertHandler(w http.ResponseWriter, r *http.
 	}
 
 	// 4. PERSIST CRITERIA DATA STRUCTURE DIRECTLY
-	if err := app.store.FeedAndAlertConditions.Create(r.Context(), conditionModel); err != nil {
+	if err := app.store.FeedAndAlertConditions.CreateFeedOrAlertCondition(r.Context(), conditionModel); err != nil {
 		wrappedErr := fmt.Errorf("database repository context failure persisting new feed/alert monitoring script row block: %w", err)
 		app.internalServerError(w, r, wrappedErr)
 		return
@@ -151,5 +158,80 @@ func (app *application) createFeedOrAlertHandler(w http.ResponseWriter, r *http.
 	if err := app.jsonResponse(w, http.StatusCreated, "Condition created successfully", responsePayload); err != nil {
 		wrappedErr := fmt.Errorf("failed marshalling successful condition configuration payload data stream serialization: %w", err)
 		app.internalServerError(w, r, wrappedErr)
+	}
+}
+
+
+// deleteConditionHandler godoc
+//
+//	@Summary		Delete a Tank Parameter Condition Profile
+//	@Description	Permanently deletes a registered threshold or alert execution monitoring criteria row. Verifies caller's active workspace tenancy permissions against the target tank before execution.
+//	@Tags			Conditions
+//	@Accept			json
+//	@Produce		json
+//	@Param			conditionId	path		int64							true	"The internal numeric primary identity key of the target condition row"
+//	@Param			payload		body		DeleteConditionRequestPayload	true	"The validating reference parameter of the associated tracking tank workspace"
+//	@Success		200			{object}	EnvelopeSuccessResponse			"Condition unlinked successfully"
+//	@Failure		400			{object}	EnvelopeErrorResponse			"Inbound parameters context or schema payload malformed"
+//	@Failure		403			{object}	EnvelopeErrorResponse			"User lacks required workspace tenancy clearance or tank ownership records matching token"
+//	@Failure		404			{object}	EnvelopeErrorResponse			"Target condition resource not found or mismatch context bounds"
+//	@Failure		500			{object}	EnvelopeErrorResponse			"Unexpected internal database driver exceptions or ledger mutations faults"
+//	@Security		BearerAuth
+//	@Router			/v1/conditions/{conditionId} [delete]
+func (app *application) deleteConditionHandler(w http.ResponseWriter, r *http.Request) {
+	var params DeleteConditionRequestParams
+
+	rawConditionId := chi.URLParam(r, "conditionId")
+	// Convert URL parameter string into an explicit integer
+	if _, err := fmt.Sscanf(rawConditionId, "%d", &params.ConditionId); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid path parameters signature parsing format: %w", err))
+		return
+	}
+
+	if err := Validate.Struct(params); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid condition path parameters scope context: %w", err))
+		return
+	}
+
+	var payload DeleteConditionRequestPayload
+	if err := readJSON(w, r, &payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("failed parsing/reading inbound condition deletion request payload stream: %w", err))
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		app.badRequestResponse(w, r, fmt.Errorf("inbound condition delete criteria payload failed validation boundaries: %w", err))
+		return
+	}
+
+	user := app.getUserFromContext(r)
+
+	// 1. TENANCY RIGHTS & SPACE CLEARANCE MATRIX VERIFICATION
+	// Verifies that the targeted tank context actively exists and falls under the caller's identity bounds
+	_, err := app.store.Tanks.GetByTankAndUserId(r.Context(), payload.TankId, user.Id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			wrappedErr := fmt.Errorf("target delete workspace context verify failure: tank %d not associated with user %d: %w", payload.TankId, user.Id, err)
+			app.unauthorizedErrorResponse(w, r, wrappedErr, "You do not possess valid operational clearance management rights over this specific tank resource")
+			return
+		}
+		app.internalServerError(w, r, fmt.Errorf("database transaction pipeline lookup validation failure inspecting tank ownership metrics: %w", err))
+		return
+	}
+
+	// 2. EXECUTE SECURE DATA REMOVAL
+	if err := app.store.FeedAndAlertConditions.DeleteFeedOrAlertCondition(r.Context(), params.ConditionId, payload.TankId); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			app.notFoundResponse(w, r, fmt.Errorf("targeted condition matrix row record not found inside storage ledger scope context for condition %d under tank %d", params.ConditionId, payload.TankId))
+			return
+		}
+		app.internalServerError(w, r, fmt.Errorf("database repository context failure purging target metrics processing row: %w", err))
+		return
+	}
+
+	app.logger.Infow("successfully purged programmatic tank threshold evaluation condition profile", "condition_id", params.ConditionId, "tank_id", payload.TankId)
+
+	if err := app.jsonResponse(w, http.StatusOK, "Condition deleted successfully", nil); err != nil {
+		app.internalServerError(w, r, fmt.Errorf("failed marshalling successful condition deletion metadata execution data streams: %w", err))
 	}
 }
