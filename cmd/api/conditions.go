@@ -1,0 +1,155 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/waterregen/backend/internal/store"
+)
+
+// 1. DATA TRANSPORT SCHEMA DEFINITIONS
+
+type CreateConditionRequestParams struct {
+	ConditionType string `validate:"required,oneof=feed alert"`
+}
+
+type CreateConditionRequestPayload struct {
+	TankId             int64   `json:"tankId" validate:"required,gt=0"`
+	ConditionName      string  `json:"conditionName" validate:"required,min=3,max=100"`
+	SensorType         string  `json:"sensorType" validate:"required,oneof='DO' 'PH' 'NH4' 'NO2' 'ALK' 'WATER TEMPERATURE'"`
+	ComparisonOperator string  `json:"comparisonOperator" validate:"required,oneof='>=' '<=' '>' '<'"`
+	ThresholdValue     float64 `json:"thresholdValue" validate:"required"`
+	Recommendations    string  `json:"recommendations"`
+}
+
+type CreateConditionResponseData struct {
+	Id                 int64   `json:"id"`
+	TankId             int64   `json:"tankId"`
+	ConditionName      string  `json:"conditionName"`
+	ConditionType      string  `json:"conditionType"`
+	SensorType         string  `json:"sensorType"`
+	ComparisonOperator string  `json:"comparisonOperator"`
+	ThresholdValue     float64 `json:"thresholdValue"`
+	Recommendations    *string `json:"recommendations,omitempty"` // Hidden if null via pointer mapping mechanics
+}
+
+// 2. HANDLER IMPLEMENTATION
+
+// createConditionHandler godoc
+//
+//	@Summary		Register a Tank Parameter Tracking Condition Profile
+//	@Description	Saves a custom feed or alert evaluating execution script logic node to the system. Requires mandatory operational instructions strings when target route parameter is 'feed'.
+//	@Tags			Conditions
+//	@Accept			json
+//	@Produce		json
+//	@Param			feedoralert	path		string														true	"The condition workflow evaluation scope context" Enums(feed, alert)
+//	@Param			payload		body		CreateConditionRequestPayload								true	"Threshold rule parameter definition payload parameters mapping criteria"
+//	@Success		201			{object}	EnvelopeSuccessResponse{data=CreateConditionResponseData}	"Condition created successfully."
+//	@Failure		400			{object}	EnvelopeErrorResponse											"Inbound condition matrix configuration payload or path parameter malformed"
+//	@Failure		403			{object}	EnvelopeErrorResponse											"User lacks required workspace tenancy clearance or tank ownership records matching token"
+//	@Failure		500			{object}	EnvelopeErrorResponse											"Unexpected internal database driver exceptions or ledger mutations faults"
+//	@Security		BearerAuth
+//	@Router			/v1/conditions/{feedoralert} [post]
+func (app *application) createFeedOrAlertHandler(w http.ResponseWriter, r *http.Request) {
+	var params CreateConditionRequestParams
+
+	rawConditionType := chi.URLParam(r, "feedoralert")
+	params.ConditionType = strings.ToLower(strings.TrimSpace(rawConditionType))
+
+	if err := Validate.Struct(params); err != nil {
+		wrappedErr := fmt.Errorf("invalid route parameters context: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	var payload CreateConditionRequestPayload
+	if err := readJSON(w, r, &payload); err != nil {
+		wrappedErr := fmt.Errorf("failed parsing/reading inbound condition creation request JSON payload: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	if err := Validate.Struct(payload); err != nil {
+		wrappedErr := fmt.Errorf("inbound condition config payload failed validation constraints criteria: %w", err)
+		app.badRequestResponse(w, r, wrappedErr)
+		return
+	}
+
+	user := app.getUserFromContext(r)
+
+	// 1. BUSINESS RULE MATRIX GUARD EVALUATION
+	var recommendationsField sql.NullString
+	switch params.ConditionType {
+	case "feed":
+		trimmedRecommendations := strings.TrimSpace(payload.Recommendations)
+		if trimmedRecommendations == "" {
+			wrappedErr := errors.New("recommendations instructions field is explicitly required when registering a 'feed' condition configuration type")
+			app.badRequestResponse(w, r, wrappedErr)
+			return
+		}
+		recommendationsField = sql.NullString{String: trimmedRecommendations, Valid: true}
+	case "alert":
+		// Force absolute data isolation parity mirroring migration check boundaries
+		recommendationsField = sql.NullString{Valid: false}
+	}
+
+	// 2. TENANCY RIGHTS & SPACE CLEARANCE MATRIX VERIFICATION
+	tank, err := app.store.Tanks.GetByTankAndUserId(r.Context(), payload.TankId, user.Id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			wrappedErr := fmt.Errorf("target workspace context verify failure: tank %d not associated with user %d: %w", payload.TankId, user.Id, err)
+			app.unauthorizedErrorResponse(w, r, wrappedErr, "You do not possess valid operational clearance management rights over this specific tank resource")
+			return
+		}
+		wrappedErr := fmt.Errorf("database transaction pipeline lookup validation failure inspecting tank ownership metrics: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 3. MAP INBOUND TRANSPORT ENTITIES TO LEDGER STRUCTURAL ENTITIES
+	conditionModel := &store.FeedAndAlertCondition{
+		TankId:             tank.Id,
+		ConditionName:      strings.TrimSpace(payload.ConditionName),
+		ConditionType:      params.ConditionType, // Populated from path parameter context
+		SensorType:         payload.SensorType,
+		ComparisonOperator: payload.ComparisonOperator,
+		ThresholdValue:     payload.ThresholdValue,
+		Recommendations:    recommendationsField,
+	}
+
+	// 4. PERSIST CRITERIA DATA STRUCTURE DIRECTLY
+	if err := app.store.FeedAndAlertConditions.Create(r.Context(), conditionModel); err != nil {
+		wrappedErr := fmt.Errorf("database repository context failure persisting new feed/alert monitoring script row block: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	app.logger.Infow("successfully generated new automated aquaculture notification matrix tracking element", "condition_id", conditionModel.Id, "type", conditionModel.ConditionType, "tank_id", conditionModel.TankId)
+
+	// 5. TRANSLATE DATA MODEL INTO CLEAN POINTER-BASED SERIALIZATION OUTPUT
+	var responseRecommendations *string
+	if conditionModel.Recommendations.Valid {
+		recommendationsValue := conditionModel.Recommendations.String
+		responseRecommendations = &recommendationsValue
+	}
+
+	responsePayload := CreateConditionResponseData{
+		Id:                 conditionModel.Id,
+		TankId:             conditionModel.TankId,
+		ConditionName:      conditionModel.ConditionName,
+		ConditionType:      conditionModel.ConditionType,
+		SensorType:         conditionModel.SensorType,
+		ComparisonOperator: conditionModel.ComparisonOperator,
+		ThresholdValue:     conditionModel.ThresholdValue,
+		Recommendations:    responseRecommendations,
+	}
+
+	if err := app.jsonResponse(w, http.StatusCreated, "Condition created successfully", responsePayload); err != nil {
+		wrappedErr := fmt.Errorf("failed marshalling successful condition configuration payload data stream serialization: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+	}
+}

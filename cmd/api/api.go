@@ -165,6 +165,7 @@ func (app *application) mount() http.Handler {
 		r.Route("/conditions", func (r chi.Router){
 			r.Use(app.AuthTokenMiddleware)
 			r.Use(app.RequireRole("normal_user"))
+			r.Post("/{feedoralert}", app.createFeedOrAlertHandler)
 		
 
 		})

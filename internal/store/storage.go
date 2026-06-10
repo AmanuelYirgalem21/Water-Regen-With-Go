@@ -64,6 +64,9 @@ type Storage struct {
 		GetHarvestSummaryMetrics(context.Context, int64, int64, time.Time, time.Time) (*HarvestSummaryReport, error)
 		GetTankAquacultureOverView(context.Context, int64, int64, time.Time, time.Time, bool, bool) (*TankAnalyticsReport, error)
 	}
+	FeedAndAlertConditions interface {
+		Create(context.Context, *FeedAndAlertCondition) error
+	}
 }
 
 func NewStorage(db *sql.DB) Storage {
@@ -76,6 +79,7 @@ func NewStorage(db *sql.DB) Storage {
 		Tanks:             &TankStore{db},
 		Husbandry:         &HusbandryStore{db},
 		EstimatedHarvests: &HarvestStore{db},
+		FeedAndAlertConditions: &FeedAndAlertConditionsStore{db},
 	}
 }
 
