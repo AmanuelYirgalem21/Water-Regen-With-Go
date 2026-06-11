@@ -33,7 +33,6 @@ type LinkOAuthPayload struct {
     AccessToken string `json:"accessToken" validate:"required"`
 }
 
-// 2. HANDLER IMPLEMENTATIONS
 
 // requestPhoneChangeHandler godoc
 //
@@ -472,7 +471,7 @@ func (app *application) linkGoogleOAuthHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	// 2. CONSTRAINT CHECK: Is this Google profile string already claimed anywhere?
-	existingLink, err := app.store.OAuth.GetOAuthAccountByProviderDetails(ctx, "google", googleProfile.GoogleID)
+	existingLink, err := app.store.OAuth.GetOAuthAccountByProviderDetails(ctx, "google", googleProfile.GoogleId)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		app.internalServerError(w, r, fmt.Errorf("database lookup validation error: %w", err))
 		return
@@ -491,7 +490,7 @@ func (app *application) linkGoogleOAuthHandler(w http.ResponseWriter, r *http.Re
 	newOAuthLink := &store.UserOAuthAccount{
 		UserId:             user.Id,
 		Provider:           "google",
-		ProviderUserId:     googleProfile.GoogleID,
+		ProviderUserId:     googleProfile.GoogleId,
 		LinkedDuringSignup: false, // Post-signup linkage
 	}
 
