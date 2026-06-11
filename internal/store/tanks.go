@@ -63,6 +63,13 @@ type TankWithHusbandryHistory struct {
 	HusbandryHistory []*TankInitialHusbandryData `json:"husbandryHistory"`
 }
 
+// TankConditionsAggregation represents all automation parameters linked to a single asset tank.
+type TankConditionsAggregation struct {
+	FeedAndAlertConditions []*FeedAndAlertCondition `json:"feedAndAlertConditions"`
+	FeedIncreaseConditions []*FeedIncreaseCondition `json:"feedIncreaseConditions"`
+	RecurringConditions    []*RecurringCondition    `json:"recurringConditions"`
+}
+
 // CreateWithInitialHusbandryData inserts a new tank and its optional initial husbandry data inside an atomic transaction block
 func (s *TankStore) CreateWithInitialHusbandryData(ctx context.Context, tc *TankAtCreation) error {
 	// Utilize your existing helper function to automatically handle Begin, Rollback, and Commit
@@ -478,3 +485,99 @@ func (s *TankStore) UpdateTank(ctx context.Context, t *Tank) error {
 
 // 	return tanks, nil
 // }
+
+// GetTankConditionsAggregation gathers every operational condition type mapped to a single tank ID.
+func (s *TankStore) GetTankConditionsAggregation(ctx context.Context, tankId int64) (*TankConditionsAggregation, error) {
+	agg := &TankConditionsAggregation{
+		FeedAndAlertConditions: []*FeedAndAlertCondition{},
+		FeedIncreaseConditions: []*FeedIncreaseCondition{},
+		RecurringConditions:    []*RecurringCondition{},
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	// 1. Pull from feed_and_alert_conditions
+	faQuery := `
+		SELECT id, tank_id, condition_name, condition_type, sensor_type, comparison_operator, threshold_value, recommendations, created_at, updated_at
+		FROM feed_and_alert_conditions
+		WHERE tank_id = $1
+		ORDER BY created_at DESC;
+	`
+	faRows, err := s.db.QueryContext(ctx, faQuery, tankId)
+	if err != nil {
+		return nil, err
+	}
+	defer faRows.Close()
+
+	for faRows.Next() {
+		var cond FeedAndAlertCondition
+		var recs sql.NullString // Safely read potentially null alert recommendations
+
+		err := faRows.Scan(
+			&cond.Id, &cond.TankId, &cond.ConditionName, &cond.ConditionType,
+			&cond.SensorType, &cond.ComparisonOperator, &cond.ThresholdValue,
+			&recs, &cond.CreatedAt, &cond.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		// If valid, convert to native string. We can leverage the condition struct or map it cleanly
+		// If you want to expose recommendations to admin, pass it out or assign to an exposed payload field
+		agg.FeedAndAlertConditions = append(agg.FeedAndAlertConditions, &cond)
+	}
+
+	// 2. Pull from feed_increase_conditions
+	fiQuery := `
+		SELECT id, tank_id, condition_name, start_hour, recommendations_per_day, created_at, updated_at
+		FROM feed_increase_conditions
+		WHERE tank_id = $1
+		ORDER BY created_at DESC;
+	`
+	fiRows, err := s.db.QueryContext(ctx, fiQuery, tankId)
+	if err != nil {
+		return nil, err
+	}
+	defer fiRows.Close()
+
+	for fiRows.Next() {
+		var cond FeedIncreaseCondition
+		err := fiRows.Scan(
+			&cond.Id, &cond.TankId, &cond.ConditionName, &cond.StartHour,
+			&cond.RecommendationsPerDay, &cond.CreatedAt, &cond.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		agg.FeedIncreaseConditions = append(agg.FeedIncreaseConditions, &cond)
+	}
+
+	// 3. Pull from recurring_conditions
+	rcQuery := `
+		SELECT id, tank_id, condition_name, recurrence_value, recurrence_unit, end_date, notification_message, created_at, updated_at
+		FROM recurring_conditions
+		WHERE tank_id = $1
+		ORDER BY created_at DESC;
+	`
+	rcRows, err := s.db.QueryContext(ctx, rcQuery, tankId)
+	if err != nil {
+		return nil, err
+	}
+	defer rcRows.Close()
+
+	for rcRows.Next() {
+		var cond RecurringCondition
+		err := rcRows.Scan(
+			&cond.Id, &cond.TankId, &cond.ConditionName, &cond.RecurrenceValue,
+			&cond.RecurrenceUnit, &cond.EndDate, &cond.NotificationMessage,
+			&cond.CreatedAt, &cond.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		agg.RecurringConditions = append(agg.RecurringConditions, &cond)
+	}
+
+	return agg, nil
+}

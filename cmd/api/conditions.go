@@ -68,10 +68,9 @@ type CreateRecurringConditionResponseData struct {
 }
 
 type CreateFeedIncreaseConditionRequestPayload struct {
-	TankId                int64  `json:"tankId" validate:"required,gt=0"`
-	ConditionName         string `json:"conditionName" validate:"required,min=3,max=100"`
-	StartHour             int    `json:"startHour" validate:"min=0,max=23"` // Strict 24h clock enforcement
-	RecommendationsPerDay int    `json:"recommendationsPerDay" validate:"required,gt=0"`
+	TankId        int64  `json:"tankId" validate:"required,gt=0"`
+	ConditionName string `json:"conditionName" validate:"required,min=3,max=100"`
+	StartHour     int    `json:"startHour" validate:"min=0,max=23"` // Strict 24h clock enforcement
 }
 
 type CreateFeedIncreaseConditionResponseData struct {
@@ -385,7 +384,7 @@ func (app *application) createRecurringConditionHandler(w http.ResponseWriter, r
 // createFeedIncreaseConditionHandler godoc
 //
 //	@Summary		Register a Daily Feed Frequency Increase Condition Profile
-//	@Description	Saves a daily frequency distribution model template rule to a specified tank space. Validates that startHour maps accurately to standard 24h cycle hours (0 to 23).
+//	@Description	Saves a daily frequency distribution model template rule to a specified tank space. Automatically enforces a default baseline of 4 feedings per day.
 //	@Tags			Conditions
 //	@Accept			json
 //	@Produce		json
@@ -426,11 +425,12 @@ func (app *application) createFeedIncreaseConditionHandler(w http.ResponseWriter
 	}
 
 	// 2. MAP INBOUND TRANSPORT ENTITIES TO LEDGER STRUCTURAL ENTITIES
+	// Enforces business constraint: RecommendationsPerDay defaults strictly to 4 internally
 	feedIncreaseModel := &store.FeedIncreaseCondition{
 		TankId:                tank.Id,
 		ConditionName:         strings.TrimSpace(payload.ConditionName),
 		StartHour:             payload.StartHour,
-		RecommendationsPerDay: payload.RecommendationsPerDay,
+		RecommendationsPerDay: 4,
 	}
 
 	// 3. PERSIST CRITERIA DATA STRUCTURE DIRECTLY
@@ -448,7 +448,7 @@ func (app *application) createFeedIncreaseConditionHandler(w http.ResponseWriter
 		TankId:                feedIncreaseModel.TankId,
 		ConditionName:         feedIncreaseModel.ConditionName,
 		StartHour:             feedIncreaseModel.StartHour,
-		RecommendationsPerDay: feedIncreaseModel.RecommendationsPerDay,
+		RecommendationsPerDay: feedIncreaseModel.RecommendationsPerDay, // Returns 4 cleanly to front-end clients
 		CreatedAt:             feedIncreaseModel.CreatedAt,
 	}
 

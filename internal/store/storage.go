@@ -56,6 +56,7 @@ type Storage struct {
 		GetUserTanksWithHistory(context.Context, int64) ([]*TankWithHusbandryHistory, error)
 		GetByTankAndUserId(context.Context, int64, int64) (*TankWithHusbandryHistory, error)
 		UpdateTank(context.Context, *Tank) error
+		GetTankConditionsAggregation(context.Context, int64) (*TankConditionsAggregation, error)
 	}
 	Husbandry interface {
 		CreateHusbandryRecord(context.Context, *HusbandryData) error
