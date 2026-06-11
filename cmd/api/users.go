@@ -1,16 +1,15 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
-	"encoding/json"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/waterregen/backend/internal/store"
-
 )
 
 // 1. DATA TRANSPORT SCHEMA DEFINITIONS
@@ -30,9 +29,8 @@ type ConfirmPasswordChangePayload struct {
 }
 
 type LinkOAuthPayload struct {
-    AccessToken string `json:"accessToken" validate:"required"`
+	AccessToken string `json:"accessToken" validate:"required"`
 }
-
 
 // requestPhoneChangeHandler godoc
 //
@@ -292,7 +290,6 @@ func (app *application) requestPasswordChangeCodeHandler(w http.ResponseWriter, 
 	}
 }
 
-
 // confirmPasswordChangeHandler godoc
 //
 //	@Summary		Verify Phone Code and Update Password without Old Password (Step 2)
@@ -392,7 +389,7 @@ func (app *application) confirmPasswordChangeHandler(w http.ResponseWriter, r *h
 //	@Router			/v1/users [delete]
 func (app *application) deleteAccountDirectHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	
+
 	// Extract the authenticated caller's identity context matrix
 	user := app.getUserFromContext(r)
 
@@ -404,13 +401,12 @@ func (app *application) deleteAccountDirectHandler(w http.ResponseWriter, r *htt
 	}
 
 	app.logger.Errorw("account permanently deleted from system data cores via direct call", "user_id", user.Id)
-	
+
 	// Return clean success payload response
 	if err := app.jsonResponse(w, http.StatusOK, "Your account has been permanently removed from our systems.", nil); err != nil {
 		app.internalServerError(w, r, err)
 	}
 }
-
 
 // linkGoogleOAuthHandler godoc
 //
@@ -419,7 +415,7 @@ func (app *application) deleteAccountDirectHandler(w http.ResponseWriter, r *htt
 //	@Tags			Users
 //	@Accept			json
 //	@Produce		json
-//	@Param			payload	body		LinkOAuthPayload	true	"Google access token payload"
+//	@Param			payload	body		LinkOAuthPayload		true	"Google access token payload"
 //	@Success		200		{object}	EnvelopeSuccessResponse	"Google account linked successfully"
 //	@Failure		400		{object}	EnvelopeErrorResponse	"Google account already linked or invalid token"
 //	@Failure		500		{object}	EnvelopeErrorResponse	"Database connection or mutation fault"

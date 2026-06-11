@@ -122,18 +122,25 @@ func (app *application) mount() http.Handler {
 			r.Post("/google/login", app.verifyGoogleAuthHandler)
 		})
 
+		r.Route("/admin", func(r chi.Router) {
+			r.Use(app.AuthTokenMiddleware)
+			r.Use(app.RequireRole("admin"))
+
+			r.Get("/users", app.getCompletedUsersHandler)
+		})
+
 		r.Route("/users", func(r chi.Router) {
 			r.Use(app.AuthTokenMiddleware)
 			r.Use(app.RequireRole("normal_user"))
 
 			r.Post("/change-phone/request", app.requestPhoneChangeHandler)
-		    r.Post("/change-phone/verify", app.verifyPhoneChangeHandler)
+			r.Post("/change-phone/verify", app.verifyPhoneChangeHandler)
 			r.Post("/change-password/request", app.requestPasswordChangeCodeHandler)
 			r.Post("/change-password/confirm", app.confirmPasswordChangeHandler)
 			r.Delete("/", app.deleteAccountDirectHandler)
 
 			r.Post("/oauth/link", app.linkGoogleOAuthHandler)
-    		r.Post("/oauth/unlink", app.unlinkGoogleOAuthHandler)
+			r.Post("/oauth/unlink", app.unlinkGoogleOAuthHandler)
 		})
 
 		// 1. ISOLATED ROUTE GROUP FOR TANKS RESOURCE PERIMETER
@@ -162,14 +169,13 @@ func (app *application) mount() http.Handler {
 			r.Post("/{tankId}/summary", app.getHarvestDataHandler)
 		})
 
-		r.Route("/conditions", func (r chi.Router){
+		r.Route("/conditions", func(r chi.Router) {
 			r.Use(app.AuthTokenMiddleware)
 			r.Use(app.RequireRole("normal_user"))
 			r.Post("/{feedoralert}", app.createFeedOrAlertHandler)
 			r.Delete("/{type}/{conditionId}", app.deleteConditionHandler)
 			r.Post("/recurring", app.createRecurringConditionHandler)
 			r.Post("/feed-increase", app.createFeedIncreaseConditionHandler)
-		
 
 		})
 

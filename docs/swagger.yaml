@@ -64,6 +64,68 @@ definitions:
         description: Will be 'complete'
         type: string
     type: object
+  cmd_api.ConfirmPasswordChangePayload:
+    properties:
+      code:
+        type: string
+      newPassword:
+        maxLength: 20
+        minLength: 8
+        type: string
+    required:
+    - code
+    - newPassword
+    type: object
+  cmd_api.CreateConditionRequestPayload:
+    properties:
+      comparisonOperator:
+        type: string
+      conditionName:
+        maxLength: 100
+        minLength: 3
+        type: string
+      recommendations:
+        type: string
+      sensorType:
+        enum:
+        - DO
+        - PH
+        - NH4
+        - NO2
+        - ALK
+        - WATER TEMPERATURE
+        type: string
+      tankId:
+        type: integer
+      thresholdValue:
+        type: number
+    required:
+    - comparisonOperator
+    - conditionName
+    - sensorType
+    - tankId
+    - thresholdValue
+    type: object
+  cmd_api.CreateConditionResponseData:
+    properties:
+      comparisonOperator:
+        type: string
+      conditionName:
+        type: string
+      conditionType:
+        type: string
+      id:
+        type: integer
+      recommendations:
+        description: Hidden if null via pointer mapping mechanics
+        type: string
+      sensorType:
+        type: string
+      tankId:
+        type: integer
+      thresholdValue:
+        type: number
+    type: object
   cmd_api.CreateEstimatedHarvestRequest:
     properties:
       avgBodyWeightGrams:
@@ -90,6 +152,90 @@ definitions:
     - lastWeekShrimpWeightKg
     - rangeEnd
     - rangeStart
+    type: object
+  cmd_api.CreateFeedIncreaseConditionRequestPayload:
+    properties:
+      conditionName:
+        maxLength: 100
+        minLength: 3
+        type: string
+      recommendationsPerDay:
+        type: integer
+      startHour:
+        description: Strict 24h clock enforcement
+        maximum: 23
+        minimum: 0
+        type: integer
+      tankId:
+        type: integer
+    required:
+    - conditionName
+    - recommendationsPerDay
+    - tankId
+    type: object
+  cmd_api.CreateFeedIncreaseConditionResponseData:
+    properties:
+      conditionName:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: integer
+      recommendationsPerDay:
+        type: integer
+      startHour:
+        type: integer
+      tankId:
+        type: integer
+    type: object
+  cmd_api.CreateRecurringConditionRequestPayload:
+    properties:
+      conditionName:
+        maxLength: 100
+        minLength: 3
+        type: string
+      endDate:
+        type: string
+      notificationMessage:
+        minLength: 3
+        type: string
+      recurrenceUnit:
+        enum:
+        - days
+        - weeks
+        - months
+        - years
+        type: string
+      recurrenceValue:
+        type: integer
+      tankId:
+        type: integer
+    required:
+    - conditionName
+    - endDate
+    - notificationMessage
+    - recurrenceUnit
+    - recurrenceValue
+    - tankId
+    type: object
+  cmd_api.CreateRecurringConditionResponseData:
+    properties:
+      conditionName:
+        type: string
+      createdAt:
+        type: string
+      endDate:
+        type: string
+      id:
+        type: integer
+      notificationMessage:
+        type: string
+      recurrenceUnit:
+        type: string
+      recurrenceValue:
+        type: integer
+      tankId:
+        type: integer
     type: object
   cmd_api.CreateTankRequest:
     properties:
@@ -130,6 +276,13 @@ definitions:
       tank:
         $ref: '#/definitions/github_com_waterregen_backend_internal_store.Tank'
     type: object
+  cmd_api.DeleteUnifiedConditionPayload:
+    properties:
+      tankId:
+        type: integer
+    required:
+    - tankId
+    type: object
   cmd_api.EnvelopeErrorResponse:
     properties:
       error:
@@ -164,6 +317,13 @@ definitions:
     required:
     - rangeEnd
     - rangeStart
+    type: object
+  cmd_api.GoogleAuthPayload:
+    properties:
+      accessToken:
+        type: string
+    required:
+    - accessToken
     type: object
   cmd_api.InboundFeedItem:
     properties:
@@ -204,6 +364,13 @@ definitions:
       waterTemperatureCelsius:
         type: number
     type: object
+  cmd_api.LinkOAuthPayload:
+    properties:
+      accessToken:
+        type: string
+    required:
+    - accessToken
+    type: object
   cmd_api.LoginRequestPayload:
     properties:
       password:
@@ -218,6 +385,17 @@ definitions:
     - password
     - userName
     type: object
+  cmd_api.LoginResponse:
+    properties:
+      accessToken:
+        type: string
+      id:
+        type: integer
+      refreshToken:
+        type: string
+      userType:
+        type: string
+    type: object
   cmd_api.LoginResponseData:
     properties:
       accessToken:
@@ -228,6 +406,13 @@ definitions:
         type: string
       userType:
         type: string
+    type: object
+  cmd_api.PendingUserResponse:
+    properties:
+      status:
+        type: string
+      userId:
+        type: integer
     type: object
   cmd_api.RefreshTokenRequestPayload:
     properties:
@@ -244,6 +429,13 @@ definitions:
         type: integer
       refreshToken:
         type: string
+    type: object
+  cmd_api.RequestPhoneChangePayload:
+    properties:
+      newPhoneNumber:
+        type: string
+    required:
+    - newPhoneNumber
     type: object
   cmd_api.ResetPasswordRequestPayload:
     properties:
@@ -292,6 +484,9 @@ definitions:
         type: string
       phoneNumber:
         type: string
+      userId:
+        description: <── Optional ID from OAuth registration flow
+        type: integer
     required:
     - code
     - phoneNumber
@@ -307,6 +502,16 @@ definitions:
         type: string
       userStatus:
         type: string
+    type: object
+  cmd_api.VerifyPhoneChangePayload:
+    properties:
+      code:
+        type: string
+      newPhoneNumber:
+        type: string
+    required:
+    - code
+    - newPhoneNumber
     type: object
   github_com_waterregen_backend_internal_store.EstimatedHarvest:
     properties:
@@ -553,6 +758,23 @@ definitions:
       period:
         type: string
     type: object
+  github_com_waterregen_backend_internal_store.User:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: integer
+      phoneNumber:
+        type: string
+      status:
+        type: string
+      updatedAt:
+        type: string
+      userName:
+        type: string
+      userType:
+        type: string
+    type: object
 info:
   contact:
     email: support@swagger.io
@@ -565,6 +787,47 @@ info:
   termsOfService: http://swagger.io/terms/
   title: Water Regen API
 paths:
+  /v1/admin/users:
+    get:
+      consumes:
+      - application/json
+      description: Retrieves details for all active user profiles with a 'normal_user'
+        type and 'complete' status. Results can be dynamically filtered by username
+        or phone number.
+      parameters:
+      - description: Filter results by username or phone number
+        in: query
+        name: search
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Completed user directory retrieved successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_waterregen_backend_internal_store.User'
+                  type: array
+              type: object
+        "401":
+          description: Missing or invalid access token
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "403":
+          description: Requires admin role privileges
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Database retrieval issue
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      summary: Get completed normal users
+      tags:
+      - Admin
   /v1/auth/complete-profile:
     post:
       consumes:
@@ -606,57 +869,59 @@ paths:
       summary: Complete user profile setup
       tags:
       - Auth
-  /v1/auth/google/callback:
-    get:
-      description: Receives the short-lived authorization code from Google, exchanges
-        it for identity tokens, evaluates the registration state matrix, auto-creates
-        pending users, and issues JWT sessions or forces profile redirection loops.
+  /v1/auth/google/login:
+    post:
+      consumes:
+      - application/json
+      description: Takes a Google access token from the mobile app, validates it with
+        Google, and either creates a new pending account or logs in an existing user.
+      parameters:
+      - description: The Google Access Token
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.GoogleAuthPayload'
       produces:
       - application/json
       responses:
         "200":
-          description: Login successful. JWT issued.
+          description: Login successful. Returns your app session tokens.
           schema:
-            $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
-        "302":
-          description: Redirects browser to /signup-complete if account is pending
-            or brand new
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.LoginResponse'
+              type: object
+        "201":
+          description: New profile created. Mobile app must show onboarding screens.
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.PendingUserResponse'
+              type: object
         "400":
-          description: Missing authorization parameter parameters
+          description: Google rejected the token or payload is malformed
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "500":
-          description: Internal server error or identity exchange mutation fault
+          description: Internal server error or database issue
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
-      summary: Handle Google OAuth Callback Verification
-      tags:
-      - Auth
-  /v1/auth/google/login:
-    get:
-      description: Generates a secure, short-lived cryptographic state parameter to
-        protect against CSRF, constructs the Google authorization URL using nested
-        config properties, and issues a 302 redirect.
-      produces:
-      - application/json
-      responses:
-        "302":
-          description: Redirects browser to accounts.google.com
-        "500":
-          description: State generation failure
-          schema:
-            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
-      summary: Initiate Google OAuth Handshake Redirection
+      summary: Verify Google sign-in from mobile
       tags:
       - Auth
   /v1/auth/login:
     post:
       consumes:
       - application/json
-      description: Validates account credentials against stored values and generates
-        an authorized cryptographic session pair.
+      description: Validates the username and password. If correct, it generates a
+        fresh Access Token and a long-lived Refresh Token for the session.
       parameters:
-      - description: User credentials login payload
+      - description: User login credentials
         in: body
         name: payload
         required: true
@@ -666,7 +931,7 @@ paths:
       - application/json
       responses:
         "200":
-          description: User authenticated successfully
+          description: Log in successful. Tokens generated cleanly.
           schema:
             allOf:
             - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
@@ -675,29 +940,29 @@ paths:
                   $ref: '#/definitions/cmd_api.LoginResponseData'
               type: object
         "400":
-          description: Malformed payload data or validation failure
+          description: Invalid or missing fields in JSON payload
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "401":
-          description: Invalid username or password combinations
+          description: Incorrect username or password
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "500":
-          description: Internal cryptographic execution or storage query failure
+          description: Internal server error, database problem, or token generation
+            issue
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
-      summary: User session Authentication via Username and Password
+      summary: Log in a user[normal user and admin user types supported]
       tags:
       - Auth
   /v1/auth/refresh:
     post:
       consumes:
       - application/json
-      description: Validates an active plaintext refresh token, extends its database
-        expiration lifespan by EXTEND_REFRESH_TOKEN_BY, and issues a new valid Access
-        Token.
+      description: Takes the user's current refresh token, checks if it is valid,
+        extends its expiration time in the database, and issues a fresh Access Token.
       parameters:
-      - description: Session renewal payload
+      - description: The current refresh token
         in: body
         name: payload
         required: true
@@ -707,7 +972,8 @@ paths:
       - application/json
       responses:
         "200":
-          description: Session renewed and tokens issued cleanly
+          description: Session renewed successfully. Returns a new access token and
+            the same refresh token.
           schema:
             allOf:
             - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
@@ -716,31 +982,29 @@ paths:
                   $ref: '#/definitions/cmd_api.RefreshTokenResponseData'
               type: object
         "400":
-          description: Malformed payload request or validation failure
+          description: Invalid or poorly formatted request payload
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "401":
-          description: Refresh token is invalid, revoked, or expired
+          description: The refresh token has expired or is invalid
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "500":
-          description: Internal token generation or database operation failure
+          description: Internal server error or database issue
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
-      summary: Rotate session credentials via Refresh Token
+      summary: Renew session tokens
       tags:
       - Auth
   /v1/auth/reset-password:
     post:
       consumes:
       - application/json
-      description: Updates a user's password securely by checking a short-lived password
-        reset token. Enforces security requirements, including verifying that the
-        new password does not match the existing username handle, and invalidates
-        the token immediately upon completion.
+      description: Takes a secret reset token and a new password. If the token is
+        valid and hasn't expired, it hashes the new password, updates the user's account,
+        and deletes the token so it can't be reused.
       parameters:
-      - description: Password reset payload including secure token string and new
-          password string
+      - description: The reset token and new password
         in: body
         name: payload
         required: true
@@ -754,30 +1018,28 @@ paths:
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
         "400":
-          description: Malformed payload data, validation constraints failure, or
-            password matches username
+          description: Invalid inputs or the new password matches the username
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "401":
-          description: The reset token is invalid, has expired, or is unauthorized
+          description: The reset token is wrong or has expired
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "500":
-          description: Internal server error, database mutation fault, or cryptographic
-            processing failure
+          description: Internal server error or database update problem
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
-      summary: Reset user password using verification token
+      summary: Reset a user's password
       tags:
       - Auth
   /v1/auth/send-code/{codeType}:
     post:
       consumes:
       - application/json
-      description: Parses incoming requests, validates parameters, and dispatches
-        verification payloads
+      description: Validates the phone number and request type, checks rate limits,
+        generates a 6-digit code, saves it, and sends it via SMS.
       parameters:
-      - description: The context pathway tracking state intent
+      - description: The purpose of the code
         enum:
         - register
         - reset
@@ -785,7 +1047,7 @@ paths:
         name: codeType
         required: true
         type: string
-      - description: Inbound data parameters holding contact strings
+      - description: The phone number to send the code to
         in: body
         name: payload
         required: true
@@ -804,34 +1066,29 @@ paths:
                   $ref: '#/definitions/cmd_api.SendCodeResponse'
               type: object
         "400":
-          description: Malformed request payload, invalid route paths, or structural
-            validation constraints violation
+          description: Invalid input, bad phone number, or wrong URL parameter
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "429":
-          description: Rate limit threshold reached (60-second operational cooldown
-            window is active)
+          description: Too many requests. Please wait 60 seconds before trying again
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "500":
-          description: Internal network, database runtime, or external transmission
-            pipeline exception
+          description: Internal server error, database issue, or SMS provider failure
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
-      summary: Transmit verification token codes out to target endpoints
+      summary: Send a verification SMS
       tags:
       - Auth
   /v1/auth/verify-code/{codeType}:
     post:
       consumes:
       - application/json
-      description: Validates the inbound 6-digit cryptographic text PIN against localized
-        storage hashes. If context matches 'register' and the visitor identity profiles
-        do not exist, a baseline row is provisioned in a pending state. If context
-        matches 'reset', the user status matrix is checked, and a unique, one-time
-        alphanumeric password recovery token is initialized and returned.
+      description: Validates the 6-digit SMS code. For 'reset', if the code is correct,
+        it returns a one-time password reset token. For 'register', it sets up or
+        links the user account.
       parameters:
-      - description: The verification workflow execution scope context
+      - description: The reason for verification
         enum:
         - register
         - reset
@@ -839,8 +1096,7 @@ paths:
         name: codeType
         required: true
         type: string
-      - description: Verification token signature payload matching the customer's
-          identity
+      - description: The phone number and 6-digit code
         in: body
         name: payload
         required: true
@@ -850,9 +1106,8 @@ paths:
       - application/json
       responses:
         "200":
-          description: Verification matched successfully. Data object yields 'resetToken'
-            ONLY on reset context execution, and null/omitted string structures on
-            registration branches
+          description: Code verified successfully. Returns a reset token if codeType
+            is 'reset'.
           schema:
             allOf:
             - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
@@ -861,23 +1116,223 @@ paths:
                   $ref: '#/definitions/cmd_api.VerifyCodeResponseData'
               type: object
         "400":
-          description: Inbound request payload malformed or failed parameters structural
-            criteria schema constraints
+          description: Invalid inputs or malformed JSON payload
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "401":
-          description: The verification code provided is invalid, has passed its expiration
-            lifespan, or access was denied by identity matrix constraints
+          description: The code is wrong, expired, or the account does not exist
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
         "500":
-          description: Unexpected state store database faults, context tracking timeouts,
-            or internal token generation library dropouts
+          description: Internal server error or database issue
           schema:
             $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
-      summary: Verify SMS code context and state transition vectors
+      summary: Verify an SMS code
       tags:
       - Auth
+  /v1/conditions/{feedoralert}:
+    post:
+      consumes:
+      - application/json
+      description: Saves a custom feed or alert evaluating execution script logic
+        node to the system. Requires mandatory operational instructions strings when
+        target route parameter is 'feed'.
+      parameters:
+      - description: The condition workflow evaluation scope context
+        enum:
+        - feed
+        - alert
+        in: path
+        name: feedoralert
+        required: true
+        type: string
+      - description: Threshold rule parameter definition payload parameters mapping
+          criteria
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.CreateConditionRequestPayload'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Condition created successfully.
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.CreateConditionResponseData'
+              type: object
+        "400":
+          description: Inbound condition matrix configuration payload or path parameter
+            malformed
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "403":
+          description: User lacks required workspace tenancy clearance or tank ownership
+            records matching token
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Unexpected internal database driver exceptions or ledger mutations
+            faults
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Register a Tank Parameter Tracking Condition Profile
+      tags:
+      - Conditions
+  /v1/conditions/{type}/{conditionId}:
+    delete:
+      consumes:
+      - application/json
+      description: Permanently purges a target condition matching the type scope ('feed',
+        'alert', 'recurring', 'feed-increase'). Verifies user workspace tenancy access
+        before removing records.
+      parameters:
+      - description: The exact condition classification category
+        enum:
+        - feed
+        - alert
+        - recurring
+        - feed-increase
+        in: path
+        name: type
+        required: true
+        type: string
+      - description: The internal identity key of the specific target row
+        format: int64
+        in: path
+        name: conditionId
+        required: true
+        type: integer
+      - description: The associated verification tank identification workspace
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.DeleteUnifiedConditionPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Condition deleted successfully
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+        "400":
+          description: Inbound parameters context or schema payload malformed
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "403":
+          description: User lacks required workspace tenancy clearance matching token
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "404":
+          description: Target condition resource not found or mismatch context bounds
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Unexpected internal storage engine exception faults
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete any Tank Parameter Condition Profile
+      tags:
+      - Conditions
+  /v1/conditions/feed-increase:
+    post:
+      consumes:
+      - application/json
+      description: Saves a daily frequency distribution model template rule to a specified
+        tank space. Validates that startHour maps accurately to standard 24h cycle
+        hours (0 to 23).
+      parameters:
+      - description: Feed adjustment operational parameters setup payload metadata
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.CreateFeedIncreaseConditionRequestPayload'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Condition created successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.CreateFeedIncreaseConditionResponseData'
+              type: object
+        "400":
+          description: Inbound payload configuration parameters malformed or out of
+            24h cycle bounds
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "403":
+          description: User lacks valid operational clearance or tenancy rights over
+            target tank
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Unexpected internal database ledger driver exceptions faults
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Register a Daily Feed Frequency Increase Condition Profile
+      tags:
+      - Conditions
+  /v1/conditions/recurring:
+    post:
+      consumes:
+      - application/json
+      description: Saves a calendar-based interval notification condition to a target
+        aquaculture tank. Validates that the end date boundary resides strictly within
+        future parameters.
+      parameters:
+      - description: Recurring schedule constraint metadata configuration
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.CreateRecurringConditionRequestPayload'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Condition created successfully
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.CreateRecurringConditionResponseData'
+              type: object
+        "400":
+          description: Inbound payload configuration malformed or calendar end bounds
+            invalid
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "403":
+          description: User lacks required workspace tenancy permissions over target
+            tank resource
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Unexpected internal database driver exceptions faults
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Register an Automated Recurring Notification Condition Task
+      tags:
+      - Conditions
   /v1/estimated-harvests/{tankId}:
     post:
       consumes:
@@ -1295,6 +1750,245 @@ paths:
       summary: Get tank aquaculture analytical metrics overview
       tags:
       - Tanks
+  /v1/users:
+    delete:
+      description: Extracts the logged-in user's identity from the context memory
+        token and completely deletes their row record from the database. No confirmation
+        codes or extra payloads required. This action is completely irreversible.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Your account has been permanently removed from our systems.
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+        "500":
+          description: Unexpected internal storage error or database mutation fault
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Permanently Purge User Account Immediately
+      tags:
+      - Users
+  /v1/users/change-password/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Atomically checks the SMS verification code from the isolated 'change_password'
+        registry. If valid, directly hashes and overwrites the user's password field,
+        bypassing any old password validation checks.
+      parameters:
+      - description: Payload including verification code and the new target password
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.ConfirmPasswordChangePayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Your account password has been updated successfully
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+        "400":
+          description: Validation failure, or new password matches username
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: The verification code provided is invalid or has expired
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Unexpected database transaction or password hashing exception
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Verify Phone Code and Update Password without Old Password (Step 2)
+      tags:
+      - Users
+  /v1/users/change-password/request:
+    post:
+      description: Extracts the logged-in user's current verified phone number from
+        context, enforces a 60-second cooling window, and dispatches a 6-digit security
+        verification PIN via SMS under the isolated 'change_password' token type.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Verification code sent successfully to your registered mobile
+            number
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.SendCodeResponse'
+              type: object
+        "429":
+          description: Rate limit threshold reached (60-second operational cooldown
+            window is active)
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Unexpected internal server or SMS delivery pipeline exception
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Request Password Change Verification Code (Step 1)
+      tags:
+      - Users
+  /v1/users/change-phone/request:
+    post:
+      consumes:
+      - application/json
+      description: Validates the availability of a requested phone change target string,
+        ensures it isn't claimed by another identity matrix vector, enforces rate
+        limits, and sends a 6-digit SMS verification code to the new phone number.
+      parameters:
+      - description: Inbound data holding the requested target phone number string
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.RequestPhoneChangePayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Verification code dispatched safely to the new phone number
+          schema:
+            allOf:
+            - $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/cmd_api.SendCodeResponse'
+              type: object
+        "400":
+          description: Invalid phone pattern, trying to change to the current number,
+            or target number already taken
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "429":
+          description: Rate limit threshold reached (60-second operational cooldown
+            window is active)
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Unexpected internal network, storage layer, or external transmission
+            pipeline exception
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Initiate Phone Number Modification (Step 1)
+      tags:
+      - Users
+  /v1/users/change-phone/verify:
+    post:
+      consumes:
+      - application/json
+      description: Validates the 6-digit PIN against the 'change_phone' contextual
+        hash registry. If valid, patches the database user record with the verified
+        phone string and executes anti-replay verification state cleanup.
+      parameters:
+      - description: Inbound payload containing verification credentials and the targeted
+          phone string
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.VerifyPhoneChangePayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Your account phone number has been updated successfully
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+        "400":
+          description: Malformed input or the token was claimed during processing
+            window
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "401":
+          description: The verification code provided is invalid or has expired
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Unexpected data serialization anomalies or storage modification
+            faults
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Verify and Commit Phone Number Modification (Step 2)
+      tags:
+      - Users
+  /v1/users/oauth/link:
+    post:
+      consumes:
+      - application/json
+      description: Accepts a valid Google access token from an authenticated user,
+        verifies it, checks if the Google account is already linked elsewhere, and
+        creates a local social link with linked_during_signup set to false.
+      parameters:
+      - description: Google access token payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/cmd_api.LinkOAuthPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Google account linked successfully
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+        "400":
+          description: Google account already linked or invalid token
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Database connection or mutation fault
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Link Google OAuth to Existing Account
+      tags:
+      - Users
+  /v1/users/oauth/unlink:
+    post:
+      description: Evaluates structural constraints on the current active user's social
+        mappings. Prevents unlinking if the Google connection was created during registration,
+        or if removing it leaves the user without an active password/phone login fallback
+        path.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Google account unlinked successfully
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeSuccessResponse'
+        "400":
+          description: Business constraint violation (e.g. registered via google or
+            no password fallback)
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+        "500":
+          description: Database transaction breakdown
+          schema:
+            $ref: '#/definitions/cmd_api.EnvelopeErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Unlink Google OAuth from Account
+      tags:
+      - Users
 securityDefinitions:
   ApiKeyAuth:
     in: header

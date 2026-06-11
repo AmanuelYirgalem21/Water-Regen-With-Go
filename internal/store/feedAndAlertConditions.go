@@ -10,7 +10,6 @@ type FeedAndAlertConditionsStore struct {
 	db *sql.DB
 }
 
-
 type FeedAndAlertCondition struct {
 	Id                 int64          `json:"id"`
 	TankId             int64          `json:"tankId"`
@@ -23,8 +22,6 @@ type FeedAndAlertCondition struct {
 	CreatedAt          time.Time      `json:"createdAt"`
 	UpdatedAt          time.Time      `json:"updatedAt"`
 }
-
-
 
 // Create records the threshold tracking evaluation metrics rows within structural storage systems.
 func (s *FeedAndAlertConditionsStore) CreateFeedOrAlertCondition(ctx context.Context, cond *FeedAndAlertCondition) error {
@@ -55,7 +52,6 @@ func (s *FeedAndAlertConditionsStore) CreateFeedOrAlertCondition(ctx context.Con
 
 	return nil
 }
-
 
 // Delete purges a conditional monitoring configuration row from the ledger if it belongs to the verified tank owner.
 func (s *FeedAndAlertConditionsStore) Delete(ctx context.Context, conditionId int64, tankId int64) error {

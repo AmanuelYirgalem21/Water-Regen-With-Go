@@ -83,7 +83,6 @@ type CreateFeedIncreaseConditionResponseData struct {
 	CreatedAt             time.Time `json:"createdAt"`
 }
 
-
 // createConditionHandler godoc
 //
 //	@Summary		Register a Tank Parameter Tracking Condition Profile
@@ -91,12 +90,12 @@ type CreateFeedIncreaseConditionResponseData struct {
 //	@Tags			Conditions
 //	@Accept			json
 //	@Produce		json
-//	@Param			feedoralert	path		string														true	"The condition workflow evaluation scope context" Enums(feed, alert)
+//	@Param			feedoralert	path		string														true	"The condition workflow evaluation scope context"	Enums(feed, alert)
 //	@Param			payload		body		CreateConditionRequestPayload								true	"Threshold rule parameter definition payload parameters mapping criteria"
 //	@Success		201			{object}	EnvelopeSuccessResponse{data=CreateConditionResponseData}	"Condition created successfully."
-//	@Failure		400			{object}	EnvelopeErrorResponse											"Inbound condition matrix configuration payload or path parameter malformed"
-//	@Failure		403			{object}	EnvelopeErrorResponse											"User lacks required workspace tenancy clearance or tank ownership records matching token"
-//	@Failure		500			{object}	EnvelopeErrorResponse											"Unexpected internal database driver exceptions or ledger mutations faults"
+//	@Failure		400			{object}	EnvelopeErrorResponse										"Inbound condition matrix configuration payload or path parameter malformed"
+//	@Failure		403			{object}	EnvelopeErrorResponse										"User lacks required workspace tenancy clearance or tank ownership records matching token"
+//	@Failure		500			{object}	EnvelopeErrorResponse										"Unexpected internal database driver exceptions or ledger mutations faults"
 //	@Security		BearerAuth
 //	@Router			/v1/conditions/{feedoralert} [post]
 func (app *application) createFeedOrAlertHandler(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +198,6 @@ func (app *application) createFeedOrAlertHandler(w http.ResponseWriter, r *http.
 	}
 }
 
-
 // deleteConditionHandler godoc
 //
 //	@Summary		Delete any Tank Parameter Condition Profile
@@ -207,7 +205,7 @@ func (app *application) createFeedOrAlertHandler(w http.ResponseWriter, r *http.
 //	@Tags			Conditions
 //	@Accept			json
 //	@Produce		json
-//	@Param			type		path		string							true	"The exact condition classification category" Enums(feed, alert, recurring, feed-increase)
+//	@Param			type		path		string							true	"The exact condition classification category"	Enums(feed, alert, recurring, feed-increase)
 //	@Param			conditionId	path		int64							true	"The internal identity key of the specific target row"
 //	@Param			payload		body		DeleteUnifiedConditionPayload	true	"The associated verification tank identification workspace"
 //	@Success		200			{object}	EnvelopeSuccessResponse			"Condition deleted successfully"
@@ -286,9 +284,9 @@ func (app *application) deleteConditionHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	app.logger.Infow("successfully purged programmatic aquaculture threshold evaluation condition configuration entry", 
-		"condition_id", params.ConditionId, 
-		"type", params.ConditionType, 
+	app.logger.Infow("successfully purged programmatic aquaculture threshold evaluation condition configuration entry",
+		"condition_id", params.ConditionId,
+		"type", params.ConditionType,
 		"tank_id", payload.TankId,
 	)
 
@@ -296,8 +294,6 @@ func (app *application) deleteConditionHandler(w http.ResponseWriter, r *http.Re
 		app.internalServerError(w, r, fmt.Errorf("failed marshalling successful execution data serialization maps: %w", err))
 	}
 }
-
-
 
 // createRecurringConditionHandler godoc
 //

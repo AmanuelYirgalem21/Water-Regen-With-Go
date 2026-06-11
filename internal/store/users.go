@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -17,7 +18,7 @@ type User struct {
 	Id           int64     `json:"id"`
 	UserName     string    `json:"userName" omitempty:"true"`
 	PhoneNumber  string    `json:"phoneNumber"`
-	PasswordHash string    `json:"passwordHash"`
+	PasswordHash string    `json:"-"`
 	Status       string    `json:"status"`
 	UserType     string    `json:"userType"`
 	CreatedAt    time.Time `json:"createdAt"`
@@ -268,7 +269,6 @@ func (s *UserStore) CreateOAuthBaseUser(ctx context.Context, user *User) error {
 	)
 }
 
-
 // UpdateUserPhoneNumber patches an existing user's record with a verified phone number.
 // It ensures that unique constraint violations (e.g., phone number already taken) are mapped to ErrConflict.
 func (s *UserStore) UpdateUserPhoneNumber(ctx context.Context, id int64, phoneNumber string) error {
@@ -324,4 +324,54 @@ func (s *UserStore) DeleteUser(ctx context.Context, id int64) error {
 	}
 
 	return nil
+}
+
+// GetAllCompletedNormalUsers fetches all active, completed 'normal_user' accounts.
+// Since status is 'complete', username and password fields are guaranteed to be populated.
+func (s *UserStore) GetAllCompletedNormalUsers(ctx context.Context, search string) ([]*User, error) {
+	query := `
+		SELECT id, username, phone_number, password_hash, status, user_type, created_at, updated_at
+		FROM users
+		WHERE user_type = 'normal_user' 
+		  AND status = 'complete'
+		  AND ($1 = '' OR username ILIKE '%' || $1 || '%' OR phone_number ILIKE '%' || $1 || '%')
+		ORDER BY created_at DESC;
+	`
+
+	ctx, cancel := context.WithTimeout(ctx, QueryTimeoutDuration)
+	defer cancel()
+
+	rows, err := s.db.QueryContext(ctx, query, strings.TrimSpace(search))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	users := []*User{}
+	for rows.Next() {
+		var user User
+
+		// Directly scan into the struct fields. No NullString wrappers needed!
+		err := rows.Scan(
+			&user.Id,
+			&user.UserName,
+			&user.PhoneNumber,
+			&user.PasswordHash,
+			&user.Status,
+			&user.UserType,
+			&user.CreatedAt,
+			&user.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		users = append(users, &user)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return users, nil
 }

@@ -31,6 +31,7 @@ type Storage struct {
 		CreateOAuthBaseUser(context.Context, *User) error
 		UpdateUserPhoneNumber(context.Context, int64, string) error
 		DeleteUser(context.Context, int64) error
+		GetAllCompletedNormalUsers(context.Context, string) ([]*User, error)
 	}
 	RefreshTokens interface {
 		CreateRefreshToken(context.Context, *RefreshToken) error
@@ -80,16 +81,16 @@ type Storage struct {
 
 func NewStorage(db *sql.DB) Storage {
 	return Storage{
-		Auth:              &AuthStore{db},
-		Users:             &UserStore{db},
-		RefreshTokens:     &RefreshTokenStore{db},
-		ResetTokens:       &ResetTokenStore{db},
-		OAuth:             &UserOAuthAccountStore{db},
-		Tanks:             &TankStore{db},
-		Husbandry:         &HusbandryStore{db},
-		EstimatedHarvests: &HarvestStore{db},
+		Auth:                   &AuthStore{db},
+		Users:                  &UserStore{db},
+		RefreshTokens:          &RefreshTokenStore{db},
+		ResetTokens:            &ResetTokenStore{db},
+		OAuth:                  &UserOAuthAccountStore{db},
+		Tanks:                  &TankStore{db},
+		Husbandry:              &HusbandryStore{db},
+		EstimatedHarvests:      &HarvestStore{db},
 		FeedAndAlertConditions: &FeedAndAlertConditionsStore{db},
-		RecurringConditions:    &RecurringConditionStore{db}, // Added
+		RecurringConditions:    &RecurringConditionStore{db},     // Added
 		FeedIncreaseConditions: &FeedIncreaseConditionsStore{db}, // Added
 	}
 }

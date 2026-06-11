@@ -150,13 +150,14 @@ type ResetPasswordRequestPayload struct {
 // 	VerifiedEmail bool   `json:"verified_email"`
 // }
 
-// type GoogleOAuthResponseData struct {
-// 	Id           int64  `json:"id"`
-// 	AccessToken  string `json:"accessToken"`
-// 	RefreshToken string `json:"refreshToken"`
-// 	UserType     string `json:"userType"`
-// }
-//--------------------------------
+//	type GoogleOAuthResponseData struct {
+//		Id           int64  `json:"id"`
+//		AccessToken  string `json:"accessToken"`
+//		RefreshToken string `json:"refreshToken"`
+//		UserType     string `json:"userType"`
+//	}
+//
+// --------------------------------
 // GoogleAuthPayload handles what the mobile app sends us
 type GoogleAuthPayload struct {
 	AccessToken string `json:"accessToken" validate:"required"`
@@ -183,22 +184,23 @@ type LoginResponse struct {
 	RefreshToken string `json:"refreshToken"`
 	UserType     string `json:"userType"`
 }
+
 //--------------------------------
 
 // SendCodeHandler sends a verification code via SMS.
 //
-//  @Summary        Send a verification SMS
-//  @Description    Validates the phone number and request type, checks rate limits, generates a 6-digit code, saves it, and sends it via SMS.
-//  @Tags           Auth
-//  @Accept         json
-//  @Produce        json
-//  @Param          codeType    path        string                                          true    "The purpose of the code" Enums(register, reset)
-//  @Param          payload     body        SendCodeRequestPayload                          true    "The phone number to send the code to"
-//  @Success        200         {object}    EnvelopeSuccessResponse{data=SendCodeResponse}  "Verification code sent successfully"
-//  @Failure        400         {object}    EnvelopeErrorResponse                           "Invalid input, bad phone number, or wrong URL parameter"
-//  @Failure        429         {object}    EnvelopeErrorResponse                           "Too many requests. Please wait 60 seconds before trying again"
-//  @Failure        500         {object}    EnvelopeErrorResponse                           "Internal server error, database issue, or SMS provider failure"
-//  @Router         /v1/auth/send-code/{codeType} [post]
+//	@Summary		Send a verification SMS
+//	@Description	Validates the phone number and request type, checks rate limits, generates a 6-digit code, saves it, and sends it via SMS.
+//	@Tags			Auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			codeType	path		string											true	"The purpose of the code"	Enums(register, reset)
+//	@Param			payload		body		SendCodeRequestPayload							true	"The phone number to send the code to"
+//	@Success		200			{object}	EnvelopeSuccessResponse{data=SendCodeResponse}	"Verification code sent successfully"
+//	@Failure		400			{object}	EnvelopeErrorResponse							"Invalid input, bad phone number, or wrong URL parameter"
+//	@Failure		429			{object}	EnvelopeErrorResponse							"Too many requests. Please wait 60 seconds before trying again"
+//	@Failure		500			{object}	EnvelopeErrorResponse							"Internal server error, database issue, or SMS provider failure"
+//	@Router			/v1/auth/send-code/{codeType} [post]
 func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) {
 	// 1. Initialize an instance of your globally defined struct
 	var params SendCodeRequestParams
@@ -490,18 +492,18 @@ func (app *application) sendCodeHandler(w http.ResponseWriter, r *http.Request) 
 
 // verifyCodeHandler checks if the SMS code is correct.
 //
-//  @Summary        Verify an SMS code
-//  @Description    Validates the 6-digit SMS code. For 'reset', if the code is correct, it returns a one-time password reset token. For 'register', it sets up or links the user account.
-//  @Tags           Auth
-//  @Accept         json
-//  @Produce        json
-//  @Param          codeType    path        string                                                  true    "The reason for verification" Enums(register, reset)
-//  @Param          payload     body        VerifyCodeRequestPayload                                true    "The phone number and 6-digit code"
-//  @Success        200         {object}    EnvelopeSuccessResponse{data=VerifyCodeResponseData}    "Code verified successfully. Returns a reset token if codeType is 'reset'."
-//  @Failure        400         {object}    EnvelopeErrorResponse                                   "Invalid inputs or malformed JSON payload"
-//  @Failure        401         {object}    EnvelopeErrorResponse                                   "The code is wrong, expired, or the account does not exist"
-//  @Failure        500         {object}    EnvelopeErrorResponse                                   "Internal server error or database issue"
-//  @Router         /v1/auth/verify-code/{codeType} [post]
+//	@Summary		Verify an SMS code
+//	@Description	Validates the 6-digit SMS code. For 'reset', if the code is correct, it returns a one-time password reset token. For 'register', it sets up or links the user account.
+//	@Tags			Auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			codeType	path		string													true	"The reason for verification"	Enums(register, reset)
+//	@Param			payload		body		VerifyCodeRequestPayload								true	"The phone number and 6-digit code"
+//	@Success		200			{object}	EnvelopeSuccessResponse{data=VerifyCodeResponseData}	"Code verified successfully. Returns a reset token if codeType is 'reset'."
+//	@Failure		400			{object}	EnvelopeErrorResponse									"Invalid inputs or malformed JSON payload"
+//	@Failure		401			{object}	EnvelopeErrorResponse									"The code is wrong, expired, or the account does not exist"
+//	@Failure		500			{object}	EnvelopeErrorResponse									"Internal server error or database issue"
+//	@Router			/v1/auth/verify-code/{codeType} [post]
 func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request) {
 	var params VerifyCodeRequestParams
 
@@ -606,7 +608,7 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 		responseResetToken = &plainResetTokenStr
 
 	} else if params.CodeType == "register" {
-		
+
 		// If an explicit ID is sent by the frontend, map phone to the existing OAuth profile row
 		if payload.UserId != nil && *payload.UserId > 0 {
 			targetUser, err = app.store.Users.GetById(r.Context(), *payload.UserId)
@@ -620,7 +622,7 @@ func (app *application) verifyCodeHandler(w http.ResponseWriter, r *http.Request
 			}
 
 			targetUser.PhoneNumber = payload.PhoneNumber
-			
+
 			if err := app.store.Users.UpdateUserPhoneNumber(r.Context(), targetUser.Id, targetUser.PhoneNumber); err != nil {
 				app.internalServerError(w, r, fmt.Errorf("failed assigning verified phone mapping parameters onto profile rows: %w", err))
 				return
@@ -781,17 +783,17 @@ func (app *application) completeProfileHandler(w http.ResponseWriter, r *http.Re
 
 // refreshTokenHandler extends the current login session.
 //
-//  @Summary        Renew session tokens
-//  @Description    Takes the user's current refresh token, checks if it is valid, extends its expiration time in the database, and issues a fresh Access Token.
-//  @Tags           Auth
-//  @Accept         json
-//  @Produce        json
-//  @Param          payload body        RefreshTokenRequestPayload                              true    "The current refresh token"
-//  @Success        200     {object}    EnvelopeSuccessResponse{data=RefreshTokenResponseData}  "Session renewed successfully. Returns a new access token and the same refresh token."
-//  @Failure        400     {object}    EnvelopeErrorResponse                                   "Invalid or poorly formatted request payload"
-//  @Failure        401     {object}    EnvelopeErrorResponse                                   "The refresh token has expired or is invalid"
-//  @Failure        500     {object}    EnvelopeErrorResponse                                   "Internal server error or database issue"
-//  @Router         /v1/auth/refresh [post]
+//	@Summary		Renew session tokens
+//	@Description	Takes the user's current refresh token, checks if it is valid, extends its expiration time in the database, and issues a fresh Access Token.
+//	@Tags			Auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		RefreshTokenRequestPayload								true	"The current refresh token"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=RefreshTokenResponseData}	"Session renewed successfully. Returns a new access token and the same refresh token."
+//	@Failure		400		{object}	EnvelopeErrorResponse									"Invalid or poorly formatted request payload"
+//	@Failure		401		{object}	EnvelopeErrorResponse									"The refresh token has expired or is invalid"
+//	@Failure		500		{object}	EnvelopeErrorResponse									"Internal server error or database issue"
+//	@Router			/v1/auth/refresh [post]
 func (app *application) refreshTokenHandler(w http.ResponseWriter, r *http.Request) {
 	var payload RefreshTokenRequestPayload
 
@@ -848,17 +850,17 @@ func (app *application) refreshTokenHandler(w http.ResponseWriter, r *http.Reque
 
 // loginHandler signs a user into their account.
 //
-//  @Summary        Log in a user
-//  @Description    Validates the username and password. If correct, it generates a fresh Access Token and a long-lived Refresh Token for the session.
-//  @Tags           Auth
-//  @Accept         json
-//  @Produce        json
-//  @Param          payload body        LoginRequestPayload                             true    "User login credentials"
-//  @Success        200     {object}    EnvelopeSuccessResponse{data=LoginResponseData} "Log in successful. Tokens generated cleanly."
-//  @Failure        400     {object}    EnvelopeErrorResponse                           "Invalid or missing fields in JSON payload"
-//  @Failure        401     {object}    EnvelopeErrorResponse                           "Incorrect username or password"
-//  @Failure        500     {object}    EnvelopeErrorResponse                           "Internal server error, database problem, or token generation issue"
-//  @Router         /v1/auth/login [post]
+//	@Summary		Log in a user[normal user and admin user types supported]
+//	@Description	Validates the username and password. If correct, it generates a fresh Access Token and a long-lived Refresh Token for the session.
+//	@Tags			Auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		LoginRequestPayload								true	"User login credentials"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=LoginResponseData}	"Log in successful. Tokens generated cleanly."
+//	@Failure		400		{object}	EnvelopeErrorResponse							"Invalid or missing fields in JSON payload"
+//	@Failure		401		{object}	EnvelopeErrorResponse							"Incorrect username or password"
+//	@Failure		500		{object}	EnvelopeErrorResponse							"Internal server error, database problem, or token generation issue"
+//	@Router			/v1/auth/login [post]
 func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
 	var payload LoginRequestPayload
 
@@ -931,7 +933,8 @@ func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
 		Id:           user.Id,
 		AccessToken:  accessToken,
 		RefreshToken: plainRefreshToken,
-		UserType:     user.UserType, // Evaluates to 'complete'
+		UserType:     user.UserType, // Evaluates to 'normal_user' or 'admin_user'
+
 	}
 
 	if err := app.jsonResponse(w, http.StatusOK, "User authenticated successfully", responsePayload); err != nil {
@@ -942,17 +945,17 @@ func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
 
 // resetPasswordHandler updates a user's password using a reset token.
 //
-//  @Summary        Reset a user's password
-//  @Description    Takes a secret reset token and a new password. If the token is valid and hasn't expired, it hashes the new password, updates the user's account, and deletes the token so it can't be reused.
-//  @Tags           Auth
-//  @Accept         json
-//  @Produce        json
-//  @Param          payload body        ResetPasswordRequestPayload true    "The reset token and new password"
-//  @Success        200     {object}    EnvelopeSuccessResponse     "Password reset successfully. Please log in."
-//  @Failure        400     {object}    EnvelopeErrorResponse       "Invalid inputs or the new password matches the username"
-//  @Failure        401     {object}    EnvelopeErrorResponse       "The reset token is wrong or has expired"
-//  @Failure        500     {object}    EnvelopeErrorResponse       "Internal server error or database update problem"
-//  @Router         /v1/auth/reset-password [post]
+//	@Summary		Reset a user's password
+//	@Description	Takes a secret reset token and a new password. If the token is valid and hasn't expired, it hashes the new password, updates the user's account, and deletes the token so it can't be reused.
+//	@Tags			Auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		ResetPasswordRequestPayload	true	"The reset token and new password"
+//	@Success		200		{object}	EnvelopeSuccessResponse		"Password reset successfully. Please log in."
+//	@Failure		400		{object}	EnvelopeErrorResponse		"Invalid inputs or the new password matches the username"
+//	@Failure		401		{object}	EnvelopeErrorResponse		"The reset token is wrong or has expired"
+//	@Failure		500		{object}	EnvelopeErrorResponse		"Internal server error or database update problem"
+//	@Router			/v1/auth/reset-password [post]
 func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Request) {
 	var payload ResetPasswordRequestPayload
 
@@ -1232,7 +1235,7 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 // 		finalUserId = newUser.Id
 
 // 		app.logger.Infow("new user initialized via google sign-up track, blocking session and redirecting", "user_id", finalUserId)
-		
+
 // 		responseData := OAuthSignupPendingResponse{
 // 			UserId: finalUserId,
 // 			Status: newUser.Status,
@@ -1315,7 +1318,6 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 
 // }
 
-
 // // 2. HANDLER IMPLEMENTATION
 
 // // googleMobileCallbackHandler godoc
@@ -1355,7 +1357,7 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 // 	formValues.Set("client_secret", app.config.oauth.google.clientSecret)
 // 	formValues.Set("code", payload.Code)
 // 	formValues.Set("grant_type", "authorization_code")
-	
+
 // 	// CRITICAL: Must exactly match the redirect URI registered in Google Console for mobile clients
 // 	formValues.Set("redirect_uri", app.config.oauth.google.redirectURL)
 
@@ -1513,8 +1515,6 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 // 		app.logger.Errorw("failed marshalling authenticated structural configuration stream packet", "error", err)
 // 	}
 // }
-
-
 
 // // 2. HANDLER IMPLEMENTATION
 
@@ -1690,21 +1690,19 @@ func (app *application) resetPasswordHandler(w http.ResponseWriter, r *http.Requ
 // 	}
 // }
 
-
-
 // verifyGoogleAuthHandler logs in or registers a user using their Google account.
 //
-//  @Summary        Verify Google sign-in from mobile
-//  @Description    Takes a Google access token from the mobile app, validates it with Google, and either creates a new pending account or logs in an existing user.
-//  @Tags           Auth
-//  @Accept         json
-//  @Produce        json
-//  @Param          payload body        GoogleAuthPayload   true    "The Google Access Token"
-//  @Success        200     {object}    EnvelopeSuccessResponse{data=LoginResponse}         "Login successful. Returns your app session tokens."
-//  @Success        201     {object}    EnvelopeSuccessResponse{data=PendingUserResponse}   "New profile created. Mobile app must show onboarding screens."
-//  @Failure        400     {object}    EnvelopeErrorResponse                               "Google rejected the token or payload is malformed"
-//  @Failure        500     {object}    EnvelopeErrorResponse                               "Internal server error or database issue"
-//  @Router         /v1/auth/google/login [post]
+//	@Summary		Verify Google sign-in from mobile
+//	@Description	Takes a Google access token from the mobile app, validates it with Google, and either creates a new pending account or logs in an existing user.
+//	@Tags			Auth
+//	@Accept			json
+//	@Produce		json
+//	@Param			payload	body		GoogleAuthPayload									true	"The Google Access Token"
+//	@Success		200		{object}	EnvelopeSuccessResponse{data=LoginResponse}			"Login successful. Returns your app session tokens."
+//	@Success		201		{object}	EnvelopeSuccessResponse{data=PendingUserResponse}	"New profile created. Mobile app must show onboarding screens."
+//	@Failure		400		{object}	EnvelopeErrorResponse								"Google rejected the token or payload is malformed"
+//	@Failure		500		{object}	EnvelopeErrorResponse								"Internal server error or database issue"
+//	@Router			/v1/auth/google/login [post]
 func (app *application) verifyGoogleAuthHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
