@@ -127,6 +127,7 @@ func (app *application) mount() http.Handler {
 			r.Use(app.RequireRole("admin"))
 
 			r.Get("/users", app.getCompletedUsersHandler)
+			r.Get("/users/{userId}/tanks", app.getAdminUserTanksHandler)
 		})
 
 		r.Route("/users", func(r chi.Router) {

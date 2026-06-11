@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -34,6 +35,44 @@ func (app *application) getCompletedUsersHandler(w http.ResponseWriter, r *http.
 	}
 
 	if err := app.jsonResponse(w, http.StatusOK, "Completed users retrieved successfully", users); err != nil {
+		app.internalServerError(w, r, err)
+	}
+}
+
+
+// getAdminUserTanksHandler godoc
+//
+//  @Summary        Get all tanks belonging to a specific user
+//  @Description    Allows an administrator to inspect all asset tank profiles and related historical husbandry log indexes for a single target user ID.
+//  @Tags           Admin
+//  @Accept         json
+//  @Produce        json
+//  @Param          userId path        int     true    "The exact unique database ID of the target user account"
+//  @Success        200    {object}    EnvelopeSuccessResponse{data=[]store.TankWithHusbandryHistory} "User tank asset portfolio retrieved successfully"
+//  @Failure        400    {object}    EnvelopeErrorResponse "Malformed or invalid path user ID"
+//  @Failure        401    {object}    EnvelopeErrorResponse "Missing or invalid access token"
+//  @Failure        403    {object}    EnvelopeErrorResponse "Requires admin role privileges"
+//  @Failure        500    {object}    EnvelopeErrorResponse "Database transaction error"
+//  @Router         /v1/admin/users/{userId}/tanks [get]
+func (app *application) getAdminUserTanksHandler(w http.ResponseWriter, r *http.Request) {
+	// 1. Extract and validate the target User ID string out of the path parameter pattern block
+	idParam := chi.URLParam(r, "userId")
+	targetUserID, err := strconv.ParseInt(idParam, 10, 64)
+	if err != nil || targetUserID <= 0 {
+		app.badRequestResponse(w, r, fmt.Errorf("invalid path parameter user identifier context provided"))
+		return
+	}
+
+	// 2. Fetch the entire array ledger using the highly optimized single round-trip database scanner
+	tanksWithLogs, err := app.store.Tanks.GetUserTanksWithHistory(r.Context(), targetUserID)
+	if err != nil {
+		wrappedErr := fmt.Errorf("failed fetching aggregated system asset profiles for admin audit trail: %w", err)
+		app.internalServerError(w, r, wrappedErr)
+		return
+	}
+
+	// 3. Return the payload. If user has no tanks, this gracefully returns an empty array []
+	if err := app.jsonResponse(w, http.StatusOK, "User tank asset portfolio retrieved successfully", tanksWithLogs); err != nil {
 		app.internalServerError(w, r, err)
 	}
 }
